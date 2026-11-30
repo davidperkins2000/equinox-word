@@ -11,7 +11,10 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.11.1';
+const PANE_VERSION = 'w0.11.2';
+// File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
+// export window). Set to true to bring it back.
+const SHOW_ALSO_FILE_TO = false;
 
 const KEY = { url: 'eqxw.url', token: 'eqxw.token', img: 'eqxw.img', auto: 'eqxw.auto', pending: 'eqxw.pending', drive: 'eqxw.drive' };
 const store = {
@@ -156,7 +159,8 @@ async function select(code) {
   ['fileOut', 'sumOut', 'coOut'].forEach(function (id) { $(id).innerHTML = ''; });
   $('docs').hidden = true;
   const others = state.codes.filter(function (c) { return c !== code; });
-  loadFileTo(code, others).catch(function () { $('fileTo').hidden = true; });
+  if (SHOW_ALSO_FILE_TO) loadFileTo(code, others).catch(function () { $('fileTo').hidden = true; });
+  else $('fileTo').hidden = true;
   $('matter').hidden = false; $('matter').innerHTML = '<span class="muted">Loading ' + esc(code) + '…</span>';
   try {
     const out = await call('matter', { code: code, image: val(KEY.img) === '1' });
