@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.10.1';
+const PANE_VERSION = 'w0.11.0';
 
 const KEY = { url: 'eqxw.url', token: 'eqxw.token', img: 'eqxw.img', auto: 'eqxw.auto', pending: 'eqxw.pending', drive: 'eqxw.drive' };
 const store = {
@@ -395,10 +395,10 @@ function showFileName(name) {
   const saved = docSaved();
   $('docLine').insertAdjacentHTML('afterend', '<div id="fileNameLine" class="doc"><div class="muted">File name</div><b id="fileNameNow">' + esc(saved.name || name + '.docx') + '</b>' +
     '<div class="row wrap"><button id="saveDocBtn" class="primary">Save</button><button id="openDocBtn"' + (saved.id ? '' : ' disabled') + '>Open</button>' +
-    '<button id="savePdfBtn2">Save PDF</button><button id="copyNameBtn" class="small">Copy name</button></div><div id="fileNameMsg" class="msg"></div></div>');
+    '<button id="exportBtn2">Export…</button><button id="copyNameBtn" class="small">Copy name</button></div><div id="fileNameMsg" class="msg"></div></div>');
   $('saveDocBtn').onclick = function () { saveToMatter(name); };
   $('openDocBtn').onclick = openSaved;
-  $('savePdfBtn2').onclick = function () { busy($('savePdfBtn2'), async function () { try { const r = await savePdf(false); say($('fileNameMsg'), (r.saved ? 'PDF saved in the matter\'s Drive folder: ' : 'That PDF is already in the matter\'s Drive folder: ') + r.name, 'good'); } catch (e) { say($('fileNameMsg'), e.message, 'bad'); } }); };
+  $('exportBtn2').onclick = openExport;
   $('copyNameBtn').onclick = function () { copyText(name, $('fileNameMsg')); };
 }
 // Save: the document as Word has it now, saved by the script in the matter's Drive folder under the letter's file
@@ -481,7 +481,7 @@ async function loadLetter(code) {
 }
 // To / Cc / Bcc for Email PDF: what is chosen, as chips, and a dropdown of every contact on the matter with an email
 function renderMail() {
-  const box = $('mailTo'); if (!box) return;
+  const box = $('mailTo'); if (!box) return;   // the same chips, moved into the export window while it is open
   const M = state.mail || { to: [], cc: [], bcc: [] };
   const people = [];
   ((state.letter && state.letter.recipients) || []).forEach(function (x) {
@@ -868,37 +868,103 @@ function documentPdfBase64() {
     });
   });
 }
-async function savePdf(quiet) {
-  const out = $('letterOut');
-  if (!state.code) throw new Error('Choose the matter first.');
+// ---------- 13.11 Export: the one export window, as in Studio ----------
+// File name and subject (the letter's own), then where each file goes: Drive, Equinox, attached to the Gmail
+// draft. Nothing ticked to start. The document as Word has it and Word's own PDF go up; the script's one sending
+// step does the rest (Drive through the one saver, Equinox through the filer, one watched draft).
+const X = { picked: {}, tab: 'drive', mailHome: null };
+function recipientLabel() {
+  const r = ((state.letter && state.letter.recipients) || []).filter(function (x) { return x.key === state.recipient; })[0];
+  return r ? r.label : 'the client';
+}
+function exportName() {
+  const saved = (docSaved().name || '').replace(/\.docx$/i, '');
+  return saved || docFileName() || String(state.doc.name || '').replace(/\.(docx?|pdf)$/i, '');
+}
+async function openExport() {
+  try {
+    if (!state.code) { say($('msg'), 'Choose the matter first.', 'bad'); return; }
+    await lettersReady();
+  } catch (e) { say($('msg'), e.message, 'bad'); return; }
   state.doc = docInfo();
-  if (!quiet) out.innerHTML = '<div class="muted">Making the PDF…</div>';
-  const b64 = await documentPdfBase64();
-  const r = await call('savePdf', { code: state.code, name: state.doc.name || docSaved().name || docFileName(), base64: b64 });
-  markDocMatter(state.code);
-  state.pdf = r;
-  out.innerHTML = '<div class="good">' + (r.saved ? 'Saved ' : 'Already in the Drive folder: ') + '<b>' + esc(r.name) + '</b></div>' +
-    '<div><a data-href="' + esc(r.url) + '">View in Drive</a>' + (r.folderPath ? ' <span class="muted">· ' + esc(r.folderPath) + '</span>' : '') + '</div>';
-  return r;
+  $('xFor').textContent = 'Filled for ' + recipientLabel() + ' · ' + state.code;
+  $('xName').value = exportName();
+  $('xSubject').value = $('subjIn').value;
+  document.querySelectorAll('#xwin input[type=checkbox]').forEach(function (x) { x.checked = false; });
+  X.picked = {}; $('xPicked').textContent = ''; $('xPicker').hidden = true;
+  $('xMsg').textContent = ''; $('xOut').innerHTML = ''; $('xGo').disabled = false; $('xClose').textContent = 'Cancel';
+  // the To / Cc / Bcc chips, moved here while the window is open
+  const m = $('mailTo'); X.mailHome = { parent: m.parentNode, next: m.nextSibling }; $('xMail').appendChild(m);
+  showDraftParts();
+  $('main').hidden = true; $('settings').hidden = true; $('xwin').hidden = false;
+  window.scrollTo(0, 0);
 }
-async function savePdfClick() {
-  await busy($('pdfBtn'), async function () { try { await savePdf(false); } catch (e) { $('letterOut').innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; } });
+function closeExport() {
+  const m = $('mailTo');
+  if (X.mailHome) { X.mailHome.parent.insertBefore(m, X.mailHome.next); X.mailHome = null; }
+  $('xwin').hidden = true; $('main').hidden = false;
 }
-async function emailPdf() {
-  const out = $('letterOut');
-  await busy($('emailBtn'), async function () {
+function showDraftParts() { $('xMore').hidden = !$('xDraft').checked; }
+function pickedCount() { const n = Object.keys(X.picked).length; return n ? n + ' other file' + (n === 1 ? '' : 's') : ''; }
+async function pickerTab(tab) {
+  X.tab = tab;
+  document.querySelectorAll('#xPicker button[data-pt]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pt') === tab); });
+  const box = $('xPickList'); box.innerHTML = '<div class="grp">Loading…</div>';
+  try {
+    const R = await call('picker', { code: state.code, tab: tab });
+    if (X.tab !== tab) return;
+    const s = tab === 'eqx' ? 'q' : 'd';
+    const rows = [];
+    (R.groups || []).forEach(function (g) {
+      if (g.title) rows.push('<div class="grp">' + esc(g.title) + '</div>');
+      g.items.forEach(function (it) {
+        const k = s + '|' + it.value;
+        rows.push('<label><input type="checkbox" data-pk="' + esc(k) + '"' + (X.picked[k] ? ' checked' : '') + '><span>' + esc(it.name) + '<br><span class="meta">' + esc(it.info || '') + '</span></span></label>');
+      });
+    });
+    box.innerHTML = rows.join('') || '<div class="grp">' + esc(R.error || R.empty || 'Nothing here.') + '</div>';
+  } catch (e) { box.innerHTML = '<div class="grp bad">' + esc(e.message) + '</div>'; }
+}
+async function doExport() {
+  const opt = { word: {}, pdf: {}, email: {} }, start = {};
+  document.querySelectorAll('#xwin input[data-f]').forEach(function (x) { opt[x.getAttribute('data-f')][x.getAttribute('data-k')] = x.checked; });
+  document.querySelectorAll('#xwin input[data-s]').forEach(function (x) { start[x.getAttribute('data-s')] = opt.email.draft && x.checked; });
+  const any = function (o) { return !!(o.drive || o.equinox || o.draft); };
+  if (!any(opt.word) && !any(opt.pdf) && !opt.email.draft) { say($('xMsg'), 'Tick at least one.', 'bad'); return; }
+  const out = $('xOut');
+  await busy($('xGo'), async function () {
     try {
-      await lettersReady();
-      out.innerHTML = '<div class="muted">Making the PDF…</div>';
-      const pdf = await savePdf(true);
-      out.insertAdjacentHTML('beforeend', '<div class="muted">Making the Gmail draft…</div>');
-      const M = state.mail || { to: [], cc: [], bcc: [] };
-      const tpl = state.emailTpl || (((state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0]) || {}).email || '';
-      const r = await call('pdfDraft', { code: state.code, fileId: pdf.fileId, recipient: state.recipient, to: M.to, cc: M.cc, bcc: M.bcc, subject: $('subjIn').value.trim(), template: tpl });
-      out.innerHTML = '<div class="good">Gmail draft ready' + (r.to ? ' to ' + esc(r.to) : ' (add the recipient in Gmail)') + ', with ' + esc(pdf.name) + ' attached.</div>' +
-        '<div><a data-href="' + esc(r.url) + '">Open the draft in Gmail</a></div>' +
-        '<div class="muted">Once you send it, it is filed to Equinox with the PDF.</div>';
-      openLink(r.url);
+      say($('xMsg'), '');
+      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: !!opt.email.draft }, start: start,
+        subject: $('xSubject').value.trim(), replaceId: docSaved().id || '' };
+      if (opt.email.draft) {
+        const M = state.mail || { to: [], cc: [], bcc: [] };
+        req.to = M.to; req.cc = M.cc; req.bcc = M.bcc;
+        req.emailTemplateId = state.emailTpl || (((state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0]) || {}).email || '';
+        const p = { d: [], q: [] };
+        Object.keys(X.picked).forEach(function (k) { p[k.slice(0, 1)].push(k.slice(2)); });
+        req.picked = p;
+      }
+      if (any(opt.word)) { out.innerHTML = '<div class="muted">Reading the document…</div>'; req.docxBase64 = await documentBase64(); }
+      if (any(opt.pdf)) { out.innerHTML = '<div class="muted">Making the PDF…</div>'; req.pdfBase64 = await documentPdfBase64(); }
+      out.innerHTML = '<div class="muted">Exporting…</div>';
+      const r = await call('exportLetter', req);
+      markDocMatter(state.code);
+      // the subject as given here, kept with the document as the pane's own is
+      const subj = $('xSubject').value.trim(); $('subjIn').value = subj || state.stdSubject || ''; setDocSubject(subj && subj !== state.stdSubject ? subj : '');
+      if (r.fileId) {
+        const was = docSaved();
+        setDocSaved({ id: r.fileId, name: r.name, url: 'https://drive.google.com/file/d/' + r.fileId + '/view', folderUrl: r.folderUrl,
+          drivePath: was.id === r.fileId ? was.drivePath : '', mine: was.id === r.fileId ? !!was.mine : false });
+        if ($('fileNameNow')) $('fileNameNow').textContent = r.name;
+        if ($('openDocBtn')) $('openDocBtn').disabled = false;
+      }
+      out.innerHTML = '<div class="good">Exported, to ' + esc(r.recipient || '') + ':</div>' + (r.done || []).map(function (d) {
+        return '<div><b>' + esc(d.what) + '</b> → ' + esc(d.where) + ': ' + (d.url ? '<a data-href="' + esc(d.url) + '">' + esc(d.name) + '</a>' : esc(d.name)) + (d.outcome ? ' — ' + esc(d.outcome) : '') + '</div>';
+      }).join('') + (r.warnings || []).map(function (w) { return '<div class="bad">' + esc(w) + '</div>'; }).join('') +
+        (r.folderUrl ? '<div><a data-href="' + esc(r.folderUrl) + '">Open the Drive folder</a></div>' : '');
+      $('xClose').textContent = 'Done';
+      if (r.draftUrl) openLink(r.draftUrl);
     } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
   });
 }
@@ -908,7 +974,7 @@ async function emailPdf() {
 function runIntent() {
   const what = state.intent; state.intent = '';
   if (!what || !state.code) return;
-  const go = { letter: function () { $('letterAct').scrollIntoView(); $('tplSel').focus(); }, build: buildLetter, fill: function () { fillFields(); }, pdf: savePdfClick, email: emailPdf, file: fileToEquinox }[what];
+  const go = { letter: function () { $('letterAct').scrollIntoView(); $('tplSel').focus(); }, build: buildLetter, fill: function () { fillFields(); }, pdf: openExport, email: openExport, export: openExport, file: fileToEquinox }[what];
   if (go) setTimeout(go, 50);
 }
 
@@ -927,8 +993,24 @@ function wire() {
   $('docList').onclick = function (e) { const li = e.target.closest('li[data-id]'); if (li) checkout(li.getAttribute('data-id')); };
   $('letterBtn').onclick = newLetter;
   $('fillBtn').onclick = function () { fillFields(); };
-  $('pdfBtn').onclick = savePdfClick;
-  $('emailBtn').onclick = emailPdf;
+  $('exportBtn').onclick = openExport;
+  $('xClose').onclick = closeExport;
+  $('xGo').onclick = doExport;
+  // a file ticked to attach makes the draft; unticking the draft unticks them
+  document.querySelectorAll('#xwin input[data-k=draft]').forEach(function (x) {
+    x.onchange = function () {
+      if (x.id !== 'xDraft' && x.checked) $('xDraft').checked = true;
+      if (x.id === 'xDraft' && !x.checked) document.querySelectorAll('#xwin input[data-f=word][data-k=draft], #xwin input[data-f=pdf][data-k=draft]').forEach(function (y) { y.checked = false; });
+      showDraftParts();
+    };
+  });
+  $('xPick').onclick = function () { const p = $('xPicker'); p.hidden = !p.hidden; if (!p.hidden) pickerTab(X.tab); };
+  document.querySelectorAll('#xPicker button[data-pt]').forEach(function (b) { b.onclick = function () { pickerTab(b.getAttribute('data-pt')); }; });
+  $('xPickList').onchange = function (e) {
+    const k = e.target.getAttribute('data-pk'); if (!k) return;
+    if (e.target.checked) X.picked[k] = 1; else delete X.picked[k];
+    $('xPicked').textContent = pickedCount();
+  };
   $('tabOn').onchange = applyTab;
   $('tabIn').onchange = function () { if ($('tabOn').checked || !this.value.trim()) applyTab(); else setDocSetting('Equinox.taboff', this.value.trim()); };
   $('subjIn').oninput = function () { const v = this.value.trim(); setDocSubject(v && v !== state.stdSubject ? v : ''); };

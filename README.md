@@ -42,11 +42,11 @@ Settings → Pages → Build and deployment → Source: **Deploy from a branch**
 
 ## Letters (pane w0.3.0, script v0.0.101)
 
-The **Equinox** tab on Word's ribbon has: Equinox (the pane), File to Equinox, New letter, Fill fields, Save PDF and Email PDF. Each button opens the pane, which does that job once it knows the matter.
+The **Equinox** tab on Word's ribbon has: Equinox (the pane), File to Equinox, New letter, Fill fields, Save PDF and Email PDF (both now open the Export window). Each button opens the pane, which does that job once it knows the matter.
 
-- **Templates** are ordinary Word files in the Drive folder **Equinox letter templates**, next to the index sheet (the script makes it the first time the pane asks). Start with `templates/Blank letter.docx`. Write Equinox's merge codes in the text, e.g. `#MATTER#`, `#APPLICANT#`, `#H2CODE#`, `#ADDRESSNAME#`, `#ADDRESS#`, `#SALUTATION#`. An `.html` file with the same name (`Blank letter.html`) is the cover email used by Email PDF.
+- **Templates** are ordinary Word files in the Drive folder **Equinox letter templates**, next to the index sheet (the script makes it the first time the pane asks). Start with `templates/Blank letter.docx`. Write Equinox's merge codes in the text, e.g. `#MATTER#`, `#APPLICANT#`, `#H2CODE#`, `#ADDRESSNAME#`, `#ADDRESS#`, `#SALUTATION#`. An `.html` file with the same name (`Blank letter.html`) is the cover email used by Export's Gmail draft.
 - **New letter** opens the chosen template as a new document for the matter and recipient chosen in the pane; the pane in the new window fills it. **Fill fields** fills any open document. A code with nothing in Equinox is left out, and so is a line holding only its label (e.g. "By email:"). Codes the add-on doesn't know stay in the text.
-- **Save PDF** saves the document as a PDF in the matter's Drive folder (never overwriting). **Email PDF** does that and makes a Gmail draft with the PDF attached, the matter subject line, the recipient's email and the cover email. Once sent, it is filed to Equinox with the PDF (Outgoing switch on).
+- **Export…** opens the same export window as Equinox Studio: the file name and email subject, then the Word document and Word's own PDF each to the matter's Drive folder, to Equinox, or attached to a Gmail draft (with the summary or picture first, other files from Drive or Equinox, and To / Cc / Bcc). Nothing is ticked to start. The draft is filed to Equinox once sent (Outgoing switch on).
 - The signer lines use Script Properties `LETTER_NAME`, `LETTER_TITLE` and `LETTER_PHONE` if set, else the matter's responsible user in Equinox.
 
 After this update, copy the new `word/manifest.xml` (1.0.4.0) into the `wef` folder and restart Word, so the Equinox tab appears.
@@ -60,7 +60,7 @@ Master.docx              letterhead, page, footer and the Word styles; the lette
 Headers/Letter.html      date, recipient, references, salutation, subject
 General letter.html      the content; its first lines name the parts:  <!-- master: Master -->  <!-- header: Letter -->  <!-- signoff: Letter -->
 Sign-offs/Letter.html    closing and signature
-Emails/General letter.html   the cover email for Email PDF
+Emails/General letter.html   the cover email for Export's Gmail draft
 ```
 
 A paragraph's class is its Word style (`class="letter-subject"` → "Letter Subject"); plain `<p>` is Normal, and `<h1>`–`<h3>`, lists and `<blockquote>` use Word's built-in styles. `<strong>`, `<em>`, `<u>`, `<a href>` and `<br>` (a new line in the same style) carry across. New letter has the script fill the parts, opens the master as a new document (it opens with the Equinox pane), and the pane there writes the letter in place. Whole-document .docx templates in the folder still work.

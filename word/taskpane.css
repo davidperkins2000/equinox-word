@@ -97,3 +97,22 @@ label.field select { flex: 1; min-width: 0; }
 .fileto .grp { margin: 6px 0 2px; color: var(--muted); font-weight: 600; }
 .fileto label.check { display: flex; margin: 2px 0; }
 .fileto .muted { font-size: 11px; }
+/* the one export window (13.11) */
+#xwin h2 { margin-bottom: 4px; }
+#xwin .field { display: block; margin: 6px 0; }
+#xwin .field input { width: 100%; margin-top: 2px; }
+.xgrid { border-collapse: collapse; margin: 8px 0; width: 100%; font-size: 12px; }
+.xgrid th, .xgrid td { padding: 5px 4px; text-align: center; }
+.xgrid tr > th:first-child { text-align: left; padding-left: 0; }
+.xgrid tr:first-child th { font-weight: 500; color: var(--muted); }
+.xemail { border-top: 1px solid var(--line); padding-top: 8px; }
+.xstart { margin: 6px 0; }
+#xMore { margin: 4px 0 0 20px; }
+#xMore > .muted { margin-top: 8px; }
+#xPicker .on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.xpick { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; font-size: 12px; }
+.xpick .grp { padding: 4px 8px; color: var(--muted); font-weight: 600; }
+.xpick label { display: flex; gap: 6px; padding: 3px 8px; align-items: flex-start; }
+.xpick .meta { color: var(--muted); font-size: 11px; }
+.out a { cursor: pointer; }
+p.small { font-size: 11px; }
