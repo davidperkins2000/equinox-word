@@ -111,7 +111,14 @@ label.field select { flex: 1; min-width: 0; }
 .xstart { margin: 6px 0; }
 #xMore { margin: 4px 0 0 20px; }
 #xMore > .muted { margin-top: 8px; }
-#xPicker .on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.xopt { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.xopt select { flex: 1; min-width: 0; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 4px 4px 0; }
+.seg button.on, #xMore button[data-pt].on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+#xMore .row.wrap { margin: 6px 0; }
 .xpick { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; font-size: 12px; }
 .xpick .grp { padding: 4px 8px; color: var(--muted); font-weight: 600; }
 .xpick label { display: flex; gap: 6px; padding: 3px 8px; align-items: flex-start; }

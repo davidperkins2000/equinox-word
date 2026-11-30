@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.11.2';
+const PANE_VERSION = 'w0.12.0';
 // File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
@@ -483,9 +483,9 @@ async function loadLetter(code) {
   readTab().catch(function () {});
   return r;
 }
-// To / Cc / Bcc for Email PDF: what is chosen, as chips, and a dropdown of every contact on the matter with an email
+// To / Cc / Bcc for the export window's Gmail draft: what is chosen, as chips, and a dropdown of every contact on the matter with an email
 function renderMail() {
-  const box = $('mailTo'); if (!box) return;   // the same chips, moved into the export window while it is open
+  const box = $('mailTo'); if (!box) return;   // in the export window, under Gmail draft
   const M = state.mail || { to: [], cc: [], bcc: [] };
   const people = [];
   ((state.letter && state.letter.recipients) || []).forEach(function (x) {
@@ -876,7 +876,7 @@ function documentPdfBase64() {
 // File name and subject (the letter's own), then where each file goes: Drive, Equinox, attached to the Gmail
 // draft. Nothing ticked to start. The document as Word has it and Word's own PDF go up; the script's one sending
 // step does the rest (Drive through the one saver, Equinox through the filer, one watched draft).
-const X = { picked: {}, tab: 'drive', mailHome: null };
+const X = { picked: {}, tab: '', body: 'cover' };
 function recipientLabel() {
   const r = ((state.letter && state.letter.recipients) || []).filter(function (x) { return x.key === state.recipient; })[0];
   return r ? r.label : 'the client';
@@ -895,24 +895,41 @@ async function openExport() {
   $('xName').value = exportName();
   $('xSubject').value = $('subjIn').value;
   document.querySelectorAll('#xwin input[type=checkbox]').forEach(function (x) { x.checked = false; });
-  X.picked = {}; $('xPicked').textContent = ''; $('xPicker').hidden = true;
+  X.picked = {}; X.tab = ''; $('xPicked').textContent = ''; $('xPicker').hidden = true; $('xAttach').value = 'none'; setBody('cover');
+  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.classList.remove('on'); });
   $('xMsg').textContent = ''; $('xOut').innerHTML = ''; $('xGo').disabled = false; $('xClose').textContent = 'Cancel';
-  // the To / Cc / Bcc chips, moved here while the window is open
-  const m = $('mailTo'); X.mailHome = { parent: m.parentNode, next: m.nextSibling }; $('xMail').appendChild(m);
+  renderMail();
   showDraftParts();
   $('main').hidden = true; $('settings').hidden = true; $('xwin').hidden = false;
   window.scrollTo(0, 0);
 }
 function closeExport() {
-  const m = $('mailTo');
-  if (X.mailHome) { X.mailHome.parent.insertBefore(m, X.mailHome.next); X.mailHome = null; }
   $('xwin').hidden = true; $('main').hidden = false;
 }
 function showDraftParts() { $('xMore').hidden = !$('xDraft').checked; }
+// the message: a cover email with the letter attached, or the letter itself as the email
+function setBody(v) { X.body = v; document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-body') === v); }); }
+// Add from Drive… / Add from Equinox…: each opens its own list; pressing it again closes it
+function togglePicker(tab) {
+  const open = X.tab === tab && !$('xPicker').hidden;
+  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.classList.toggle('on', !open && b.getAttribute('data-pt') === tab); });
+  if (open) { $('xPicker').hidden = true; X.tab = ''; return; }
+  $('xPicker').hidden = false; pickerTab(tab);
+}
+// the document as HTML, for Letter as email: its body, with Word's own styles
+function documentHtml() {
+  return Word.run(async function (ctx) {
+    const h = ctx.document.body.getHtml();
+    await ctx.sync();
+    const d = new DOMParser().parseFromString(h.value, 'text/html');
+    const css = Array.prototype.map.call(d.querySelectorAll('style'), function (x) { return x.outerHTML; }).join('');
+    return css + (d.body ? d.body.innerHTML : h.value);
+  });
+}
 function pickedCount() { const n = Object.keys(X.picked).length; return n ? n + ' other file' + (n === 1 ? '' : 's') : ''; }
 async function pickerTab(tab) {
   X.tab = tab;
-  document.querySelectorAll('#xPicker button[data-pt]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-pt') === tab); });
+  $('xPickHd').textContent = tab === 'eqx' ? 'The matter\'s Equinox documents' : 'The matter\'s Drive folder';
   const box = $('xPickList'); box.innerHTML = '<div class="grp">Loading…</div>';
   try {
     const R = await call('picker', { code: state.code, tab: tab });
@@ -933,13 +950,16 @@ async function doExport() {
   const opt = { word: {}, pdf: {}, email: {} }, start = {};
   document.querySelectorAll('#xwin input[data-f]').forEach(function (x) { opt[x.getAttribute('data-f')][x.getAttribute('data-k')] = x.checked; });
   document.querySelectorAll('#xwin input[data-s]').forEach(function (x) { start[x.getAttribute('data-s')] = opt.email.draft && x.checked; });
-  const any = function (o) { return !!(o.drive || o.equinox || o.draft); };
+  const any = function (o) { return !!(o.drive || o.equinox); };
   if (!any(opt.word) && !any(opt.pdf) && !opt.email.draft) { say($('xMsg'), 'Tick at least one.', 'bad'); return; }
+  const attach = opt.email.draft ? $('xAttach').value : 'none';
+  const needWord = any(opt.word) || attach === 'word' || attach === 'both', needPdf = any(opt.pdf) || attach === 'pdf' || attach === 'both';
+  const asLetter = opt.email.draft && X.body === 'letter';
   const out = $('xOut');
   await busy($('xGo'), async function () {
     try {
       say($('xMsg'), '');
-      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: !!opt.email.draft }, start: start,
+      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: !!opt.email.draft, body: asLetter ? 'letter' : 'cover', attach: attach }, start: start,
         subject: $('xSubject').value.trim(), replaceId: docSaved().id || '' };
       if (opt.email.draft) {
         const M = state.mail || { to: [], cc: [], bcc: [] };
@@ -949,8 +969,9 @@ async function doExport() {
         Object.keys(X.picked).forEach(function (k) { p[k.slice(0, 1)].push(k.slice(2)); });
         req.picked = p;
       }
-      if (any(opt.word)) { out.innerHTML = '<div class="muted">Reading the document…</div>'; req.docxBase64 = await documentBase64(); }
-      if (any(opt.pdf)) { out.innerHTML = '<div class="muted">Making the PDF…</div>'; req.pdfBase64 = await documentPdfBase64(); }
+      if (needWord) { out.innerHTML = '<div class="muted">Reading the document…</div>'; req.docxBase64 = await documentBase64(); }
+      if (asLetter) { out.innerHTML = '<div class="muted">Reading the letter for the email…</div>'; req.letterBodyHtml = await documentHtml(); }
+      if (needPdf) { out.innerHTML = '<div class="muted">Making the PDF…</div>'; req.pdfBase64 = await documentPdfBase64(); }
       out.innerHTML = '<div class="muted">Exporting…</div>';
       const r = await call('exportLetter', req);
       markDocMatter(state.code);
@@ -1000,16 +1021,10 @@ function wire() {
   $('exportBtn').onclick = openExport;
   $('xClose').onclick = closeExport;
   $('xGo').onclick = doExport;
-  // a file ticked to attach makes the draft; unticking the draft unticks them
-  document.querySelectorAll('#xwin input[data-k=draft]').forEach(function (x) {
-    x.onchange = function () {
-      if (x.id !== 'xDraft' && x.checked) $('xDraft').checked = true;
-      if (x.id === 'xDraft' && !x.checked) document.querySelectorAll('#xwin input[data-f=word][data-k=draft], #xwin input[data-f=pdf][data-k=draft]').forEach(function (y) { y.checked = false; });
-      showDraftParts();
-    };
-  });
-  $('xPick').onclick = function () { const p = $('xPicker'); p.hidden = !p.hidden; if (!p.hidden) pickerTab(X.tab); };
-  document.querySelectorAll('#xPicker button[data-pt]').forEach(function (b) { b.onclick = function () { pickerTab(b.getAttribute('data-pt')); }; });
+  // the draft's own choices show only once it is ticked
+  $('xDraft').onchange = showDraftParts;
+  document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.onclick = function () { setBody(b.getAttribute('data-body')); }; });
+  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.onclick = function () { togglePicker(b.getAttribute('data-pt')); }; });
   $('xPickList').onchange = function (e) {
     const k = e.target.getAttribute('data-pk'); if (!k) return;
     if (e.target.checked) X.picked[k] = 1; else delete X.picked[k];

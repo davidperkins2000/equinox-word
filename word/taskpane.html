@@ -39,21 +39,23 @@
     <label class="field">File name <input id="xName" type="text"></label>
     <label class="field">Email subject <input id="xSubject" type="text"></label>
     <table class="xgrid">
-      <tr><th></th><th>Drive</th><th>Equinox</th><th>Attach to email</th></tr>
-      <tr><th>Word document</th><td><input type="checkbox" data-f="word" data-k="drive" aria-label="Word document to Drive"></td><td><input type="checkbox" data-f="word" data-k="equinox" aria-label="Word document to Equinox"></td><td><input type="checkbox" data-f="word" data-k="draft" aria-label="Attach the Word document"></td></tr>
-      <tr><th>PDF</th><td><input type="checkbox" data-f="pdf" data-k="drive" aria-label="PDF to Drive"></td><td><input type="checkbox" data-f="pdf" data-k="equinox" aria-label="PDF to Equinox"></td><td><input type="checkbox" data-f="pdf" data-k="draft" aria-label="Attach the PDF"></td></tr>
+      <tr><th></th><th>Drive</th><th>Equinox</th></tr>
+      <tr><th>Word document</th><td><input type="checkbox" data-f="word" data-k="drive" aria-label="Word document to Drive"></td><td><input type="checkbox" data-f="word" data-k="equinox" aria-label="Word document to Equinox"></td></tr>
+      <tr><th>PDF</th><td><input type="checkbox" data-f="pdf" data-k="drive" aria-label="PDF to Drive"></td><td><input type="checkbox" data-f="pdf" data-k="equinox" aria-label="PDF to Equinox"></td></tr>
     </table>
     <div class="xemail">
-      <label class="check"><input id="xDraft" type="checkbox" data-f="email" data-k="draft"> <b>Gmail draft</b></label> <span class="muted">the cover email</span>
+      <label class="check"><input id="xDraft" type="checkbox" data-f="email" data-k="draft"> <b>Gmail draft</b></label>
       <div id="xMore" hidden>
+        <div class="xopt"><span class="muted">Message</span><span class="seg"><button type="button" data-body="cover" class="on" title="A short covering note, with the letter attached">Cover email</button><button type="button" data-body="letter" title="The letter itself as the email">Letter as email</button></span></div>
+        <div class="xopt"><span class="muted">Attach letter as</span><select id="xAttach"><option value="none">Nothing</option><option value="pdf">PDF</option><option value="word">Word</option><option value="both">PDF and Word</option></select></div>
         <div class="xstart">Start with <label class="check"><input type="checkbox" data-s="sum"> summary</label> <label class="check"><input type="checkbox" data-s="pic"> picture</label></div>
-        <div class="row wrap"><button id="xPick" type="button">Add files…</button><span id="xPicked" class="muted"></span></div>
+        <div class="row wrap"><button type="button" data-pt="drive">Add from Drive…</button><button type="button" data-pt="eqx">Add from Equinox…</button><span id="xPicked" class="muted"></span></div>
         <div id="xPicker" hidden>
-          <div class="row"><button type="button" class="small on" data-pt="drive">Drive</button><button type="button" class="small" data-pt="eqx">Equinox</button></div>
+          <div id="xPickHd" class="muted"></div>
           <div id="xPickList" class="xpick"></div>
         </div>
         <div class="muted">Email to</div>
-        <div id="xMail"></div>
+        <div id="xMail"><div id="mailTo" class="mailto"></div></div>
       </div>
     </div>
     <p class="muted small">Drive: the matter's folder, never over another file; this letter's own Word document is saved again in place. Equinox: filed now as a document. Gmail draft: one draft, nothing sent; once sent it is filed to Equinox, so you needn't also tick Equinox.</p>
@@ -90,9 +92,8 @@
       <div class="act" id="letterAct">
         <h3>Letter</h3>
         <div class="row"><select id="tplSel" title="Letter template"></select><button id="letterBtn" class="primary">New letter</button></div>
-        <label class="field">To <select id="recipSel"></select></label>
-        <div id="mailTo" class="mailto"></div>
-        <label class="field">Subject <input id="subjIn" type="text" title="The Gmail draft's subject: the letter template's, else the matter subject line. Clear it to go back."></label>
+        <label class="field">Addressee <select id="recipSel"></select></label>
+        <input id="subjIn" type="hidden">
         <div class="field tabrow" title="The gold tab above Dear …, as in Studio. Its words also go first in the email subject and in a new letter's file name.">Letter tab
           <label class="check"><input id="tabOn" type="checkbox"> On</label><input id="tabIn" type="text" maxlength="60" placeholder="e.g. Filing report"></div>
         <div id="tabMsg" class="msg"></div>
