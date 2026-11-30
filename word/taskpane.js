@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.12.0';
+const PANE_VERSION = 'w0.13.0';
 // File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
@@ -908,7 +908,13 @@ function closeExport() {
 }
 function showDraftParts() { $('xMore').hidden = !$('xDraft').checked; }
 // the message: a cover email with the letter attached, or the letter itself as the email
-function setBody(v) { X.body = v; document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-body') === v); }); }
+function setBody(v) {
+  X.body = v;
+  document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-body') === v); });
+  // the letter as the email is made in Studio, which has its own layout, addresses and attachments
+  $('xCoverParts').hidden = v === 'letter'; $('xLetterNote').hidden = v !== 'letter';
+  $('xGo').textContent = v === 'letter' && $('xDraft').checked ? 'Export and open in Studio' : 'Export';
+}
 // Add from Drive… / Add from Equinox…: each opens its own list; pressing it again closes it
 function togglePicker(tab) {
   const open = X.tab === tab && !$('xPicker').hidden;
@@ -916,14 +922,104 @@ function togglePicker(tab) {
   if (open) { $('xPicker').hidden = true; X.tab = ''; return; }
   $('xPicker').hidden = false; pickerTab(tab);
 }
-// the document as HTML, for Letter as email: its body, with Word's own styles
-function documentHtml() {
+// Letter as email: the letter as it is now in Word, as Studio's letter HTML (equinox-studio-html-word.md, read the
+// other way): each paragraph's Word style becomes its class (Letter Subject → letter-subject; Normal → none;
+// Heading 1-3, Quote and the List styles their tags), with its bold, italic, underline, links and pictures, tables
+// as tables and the letter tab as <p class="letter-tab">. Formatting set straight on text beyond those is left out:
+// Master.docx's styles decide the look, as in Studio.
+const BUILTIN_TAG = { Heading1: 'h1', Heading2: 'h2', Heading3: 'h3', Quote: 'blockquote' };
+function styleClass(name) { return String(name || '').trim().toLowerCase().replace(/\s+/g, '-'); }
+function picMime(b) { return /^iVBOR/.test(b) ? 'image/png' : /^R0lG/.test(b) ? 'image/gif' : /^PHN2|^PD94/.test(b) ? 'image/svg+xml' : 'image/jpeg'; }
+// one paragraph's words, from Word's HTML of it: text, b / i / u, links, character styles, pictures (in order)
+function inlineHtml(html, pics) {
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  let n = 0;
+  const walk = function (node) {
+    if (node.nodeType === 3) return esc(node.nodeValue.replace(/[\r\n]+/g, ' ').replace(/[ \t]+/g, ' '));
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    if (/^(style|script|head|title|meta|o:p)$/.test(tag)) return '';
+    if (tag === 'img' || tag === 'v:imagedata' || tag === 'v:shape') {
+      if (tag === 'v:shape' && node.querySelector('img')) return walk(node.querySelector('img'));
+      const p = pics[n++]; if (!p || !p.b) return '';
+      return '<img src="data:' + picMime(p.b) + ';base64,' + p.b + '"' + (p.w ? ' style="width:' + Math.round(p.w * 96 / 72) + 'px"' : '') + '>';
+    }
+    if (tag === 'br') return '<br>';
+    const st = (node.getAttribute('style') || '').toLowerCase();
+    let inner = Array.prototype.map.call(node.childNodes, walk).join('');
+    if (!inner) return '';
+    const cls = node.getAttribute('class') || '';
+    if (tag === 'span' && cls && !/^mso/i.test(cls)) inner = '<span class="' + esc(cls.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()) + '">' + inner + '</span>';
+    if (tag === 'u' || /text-decoration:[^;]*underline/.test(st)) inner = '<u>' + inner + '</u>';
+    if (tag === 'i' || tag === 'em' || /font-style:\s*italic/.test(st)) inner = '<em>' + inner + '</em>';
+    if (tag === 'b' || tag === 'strong' || /font-weight:\s*(bold|[6-9]00)/.test(st)) inner = '<strong>' + inner + '</strong>';
+    if (tag === 'a' && node.getAttribute('href') && !/^#/.test(node.getAttribute('href'))) inner = '<a href="' + esc(node.getAttribute('href')) + '">' + inner + '</a>';
+    return inner;
+  };
+  const root = d.body.querySelector('p, h1, h2, h3, h4, h5, h6, li, div') || d.body;
+  return walk(root).replace(/^\s+|\s+$/g, '');
+}
+function documentStudioHtml() {
   return Word.run(async function (ctx) {
-    const h = ctx.document.body.getHtml();
+    const ps = ctx.document.body.paragraphs;
+    ps.load('items/style,items/styleBuiltIn,items/alignment,items/tableNestingLevel,items/text');
     await ctx.sync();
-    const d = new DOMParser().parseFromString(h.value, 'text/html');
-    const css = Array.prototype.map.call(d.querySelectorAll('style'), function (x) { return x.outerHTML; }).join('');
-    return css + (d.body ? d.body.innerHTML : h.value);
+    const items = ps.items.map(function (p) {
+      const it = { p: p, html: p.getHtml(), cc: p.contentControls, pcc: p.parentContentControlOrNullObject, pics: p.inlinePictures,
+        cell: p.tableNestingLevel > 0 ? p.parentTableCellOrNullObject : null };
+      it.cc.load('items/tag,items/title'); it.pcc.load('tag,title,isNullObject'); it.pics.load('items/width');
+      if (it.cell) it.cell.load('rowIndex,cellIndex,isNullObject');
+      return it;
+    });
+    await ctx.sync();
+    items.forEach(function (it) { it.b64 = it.pics.items.map(function (x) { return { w: x.width, r: x.getBase64ImageSrc() }; }); });
+    await ctx.sync();
+    const out = [], lists = [];
+    let table = null, tabDone = false;
+    const closeLists = function (to) { while (lists.length > to) out.push('</li></' + lists.pop() + '>'); };
+    const closeTable = function () {
+      if (!table) return;
+      out.push('<table>' + table.map(function (row) { return '<tr>' + (row || []).map(function (c) { return '<td' + (c.align ? ' align="' + c.align + '"' : '') + '>' + c.parts.filter(Boolean).join('<br>') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>');
+      table = null;
+    };
+    items.forEach(function (it) {
+      const p = it.p, pics = it.b64.map(function (x) { return { w: x.w, b: x.r.value }; });
+      const tabCc = [it.pcc].concat(it.cc.items).filter(function (c) { return c && !c.isNullObject && c.tag === 'eqx-letter-tab'; })[0];
+      const align = { Centered: 'center', Right: 'right', Justified: 'justify' }[p.alignment] || '';
+      if (tabCc) {
+        closeLists(0); closeTable();
+        if (!tabDone) out.push('<p class="letter-tab">' + esc(tabCc.title || p.text.trim()) + '</p>');
+        tabDone = true; return;
+      }
+      const words = inlineHtml(it.html.value, pics);
+      if (it.cell && !it.cell.isNullObject) {
+        closeLists(0);
+        const r = it.cell.rowIndex, c = it.cell.cellIndex;
+        table = table || [];
+        table[r] = table[r] || []; table[r][c] = table[r][c] || { parts: [], align: align };
+        table[r][c].parts.push(words);
+        return;
+      }
+      closeTable();
+      const bi = String(p.styleBuiltIn || ''), lm = /^List(Bullet|Number)(\d?)$/.exec(bi);
+      if (lm) {
+        const kind = lm[1] === 'Number' ? 'ol' : 'ul', lvl = Number(lm[2] || 1);
+        if (lists.length < lvl) { while (lists.length < lvl) { lists.push(kind); out.push('<' + kind + '><li>'); } }
+        else {
+          closeLists(lvl);   // out of any deeper list
+          if (lists[lvl - 1] === kind) out.push('</li><li>');
+          else { closeLists(lvl - 1); lists.push(kind); out.push('<' + kind + '><li>'); }
+        }
+        out.push(words);
+        return;
+      }
+      closeLists(0);
+      const tag = BUILTIN_TAG[bi] || 'p';
+      const cls = tag === 'p' && bi !== 'Normal' ? styleClass(p.style) : '';
+      out.push('<' + tag + (cls ? ' class="' + esc(cls) + '"' : '') + (align ? ' align="' + align + '"' : '') + '>' + (words || '&nbsp;') + '</' + tag + '>');
+    });
+    closeLists(0); closeTable();
+    return out.join('\n');
   });
 }
 function pickedCount() { const n = Object.keys(X.picked).length; return n ? n + ' other file' + (n === 1 ? '' : 's') : ''; }
@@ -952,16 +1048,18 @@ async function doExport() {
   document.querySelectorAll('#xwin input[data-s]').forEach(function (x) { start[x.getAttribute('data-s')] = opt.email.draft && x.checked; });
   const any = function (o) { return !!(o.drive || o.equinox); };
   if (!any(opt.word) && !any(opt.pdf) && !opt.email.draft) { say($('xMsg'), 'Tick at least one.', 'bad'); return; }
-  const attach = opt.email.draft ? $('xAttach').value : 'none';
+  // Letter as email is made in Studio, from the letter as it is now (toStudio); a cover email is made here
+  const asLetter = opt.email.draft && X.body === 'letter', draft = opt.email.draft && !asLetter;
+  const attach = draft ? $('xAttach').value : 'none';
   const needWord = any(opt.word) || attach === 'word' || attach === 'both', needPdf = any(opt.pdf) || attach === 'pdf' || attach === 'both';
-  const asLetter = opt.email.draft && X.body === 'letter';
+  const doFiles = any(opt.word) || any(opt.pdf) || draft;
   const out = $('xOut');
   await busy($('xGo'), async function () {
     try {
       say($('xMsg'), '');
-      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: !!opt.email.draft, body: asLetter ? 'letter' : 'cover', attach: attach }, start: start,
+      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: draft, attach: attach }, start: start,
         subject: $('xSubject').value.trim(), replaceId: docSaved().id || '' };
-      if (opt.email.draft) {
+      if (draft) {
         const M = state.mail || { to: [], cc: [], bcc: [] };
         req.to = M.to; req.cc = M.cc; req.bcc = M.bcc;
         req.emailTemplateId = state.emailTpl || (((state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0]) || {}).email || '';
@@ -970,10 +1068,9 @@ async function doExport() {
         req.picked = p;
       }
       if (needWord) { out.innerHTML = '<div class="muted">Reading the document…</div>'; req.docxBase64 = await documentBase64(); }
-      if (asLetter) { out.innerHTML = '<div class="muted">Reading the letter for the email…</div>'; req.letterBodyHtml = await documentHtml(); }
       if (needPdf) { out.innerHTML = '<div class="muted">Making the PDF…</div>'; req.pdfBase64 = await documentPdfBase64(); }
-      out.innerHTML = '<div class="muted">Exporting…</div>';
-      const r = await call('exportLetter', req);
+      if (doFiles) out.innerHTML = '<div class="muted">Exporting…</div>';
+      const r = doFiles ? await call('exportLetter', req) : { done: [], warnings: [] };
       markDocMatter(state.code);
       // the subject as given here, kept with the document as the pane's own is
       const subj = $('xSubject').value.trim(); $('subjIn').value = subj || state.stdSubject || ''; setDocSubject(subj && subj !== state.stdSubject ? subj : '');
@@ -990,6 +1087,16 @@ async function doExport() {
         (r.folderUrl ? '<div><a data-href="' + esc(r.folderUrl) + '">Open the Drive folder</a></div>' : '');
       $('xClose').textContent = 'Done';
       if (r.draftUrl) openLink(r.draftUrl);
+      if (asLetter) {
+        const head = doFiles ? out.innerHTML : '';
+        out.innerHTML = head + '<div class="muted">Reading the letter for Studio…</div>';
+        const t = ((state.templates || []).filter(function (x) { return x.id === $('tplSel').value; })[0]) || {};
+        const h = await call('toStudio', { code: state.code, recipient: state.recipient, template: t.name || '', html: await documentStudioHtml(),
+          name: $('xName').value.trim(), subject: $('xSubject').value.trim(), mail: state.mail || null });
+        out.innerHTML = head + '<div class="good">Opened in Studio as Letter as email: choose the layout, addresses and attachments there, then Export.</div>' +
+          '<div><a data-href="' + esc(h.url) + '">Open Studio again</a></div>';
+        openLink(h.url);
+      }
     } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
   });
 }
@@ -1022,7 +1129,7 @@ function wire() {
   $('xClose').onclick = closeExport;
   $('xGo').onclick = doExport;
   // the draft's own choices show only once it is ticked
-  $('xDraft').onchange = showDraftParts;
+  $('xDraft').onchange = function () { showDraftParts(); setBody(X.body); };
   document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.onclick = function () { setBody(b.getAttribute('data-body')); }; });
   document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.onclick = function () { togglePicker(b.getAttribute('data-pt')); }; });
   $('xPickList').onchange = function (e) {

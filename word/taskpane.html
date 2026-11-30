@@ -47,6 +47,8 @@
       <label class="check"><input id="xDraft" type="checkbox" data-f="email" data-k="draft"> <b>Gmail draft</b></label>
       <div id="xMore" hidden>
         <div class="xopt"><span class="muted">Message</span><span class="seg"><button type="button" data-body="cover" class="on" title="A short covering note, with the letter attached">Cover email</button><button type="button" data-body="letter" title="The letter itself as the email">Letter as email</button></span></div>
+        <p id="xLetterNote" class="muted small" hidden>Studio opens with this letter, as it is now, as the email: choose the layout, addresses and attachments there, then Export. Any Drive and Equinox ticks above are done here first.</p>
+        <div id="xCoverParts">
         <div class="xopt"><span class="muted">Attach letter as</span><select id="xAttach"><option value="none">Nothing</option><option value="pdf">PDF</option><option value="word">Word</option><option value="both">PDF and Word</option></select></div>
         <div class="xstart">Start with <label class="check"><input type="checkbox" data-s="sum"> summary</label> <label class="check"><input type="checkbox" data-s="pic"> picture</label></div>
         <div class="row wrap"><button type="button" data-pt="drive">Add from Drive…</button><button type="button" data-pt="eqx">Add from Equinox…</button><span id="xPicked" class="muted"></span></div>
@@ -56,6 +58,7 @@
         </div>
         <div class="muted">Email to</div>
         <div id="xMail"><div id="mailTo" class="mailto"></div></div>
+        </div>
       </div>
     </div>
     <p class="muted small">Drive: the matter's folder, never over another file; this letter's own Word document is saved again in place. Equinox: filed now as a document. Gmail draft: one draft, nothing sent; once sent it is filed to Equinox, so you needn't also tick Equinox.</p>
