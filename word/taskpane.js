@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.11.0';
+const PANE_VERSION = 'w0.11.1';
 
 const KEY = { url: 'eqxw.url', token: 'eqxw.token', img: 'eqxw.img', auto: 'eqxw.auto', pending: 'eqxw.pending', drive: 'eqxw.drive' };
 const store = {
@@ -171,7 +171,7 @@ function renderMatter(out) {
   // the matter panel as the Gmail and Drive sidebars show it (the script's matterPanel_): the code, its lines, the
   // picture centred below; links open in the browser
   if (out.panel && out.panel.lines) {
-    const pic = out.image && /^data:image\//.test(out.image) ? '<img class="pic" alt="" src="' + esc(out.image) + '">' : '';
+    const pic = out.image && /^data:image\//.test(out.image) ? '<div class="picbox"><img class="pic" alt="" src="' + esc(out.image) + '"></div>' : '';
     $('matter').innerHTML = '<div class="code">' + esc(out.panel.code || out.code) + '</div>' +
       out.panel.lines.map(function (l) { return '<div>' + String(l).replace(/<a href=/g, '<a data-href=') + '</div>'; }).join('') + pic;
     return;
@@ -194,7 +194,7 @@ function renderMatter(out) {
   const links = [['details', 'Equinox'], ['documents', 'Documents'], ['family', 'Family'], ['contacts', 'Contacts'], ['folder', 'Drive folder']]
     .filter(function (x) { return l[x[0]]; }).map(function (x) { return '<a data-href="' + esc(l[x[0]]) + '">' + x[1] + '</a>'; });
   if (links.length) h.push('<div class="links">' + links.join('') + '</div>');
-  if (out.image && /^data:image\//.test(out.image)) h.push('<img alt="" src="' + esc(out.image) + '">');
+  if (out.image && /^data:image\//.test(out.image)) h.push('<div class="picbox"><img alt="" src="' + esc(out.image) + '"></div>');
   $('matter').innerHTML = h.join('');
 }
 
