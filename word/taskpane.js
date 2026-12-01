@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.13.0';
+const PANE_VERSION = 'w0.13.1';
 // File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
@@ -118,7 +118,7 @@ async function start() {
       if (p && p.taboff && !p.tab) setDocSetting('Equinox.taboff', p.taboff);
       showFileName(docFileName());
       showMatches({ codes: [code], matters: [{ code: code, title: '' }], how: 'typed' });
-    }
+    } else showRecent();
     return;
   }
   say($('msg'), 'Finding the matter…');
@@ -127,7 +127,30 @@ async function start() {
     const marked = docMatter();   // a letter saved outside the matter's folder still knows its matter
     if (!(out.codes || []).length && marked) showMatches({ codes: [marked], matters: [{ code: marked, title: '' }], how: 'typed' });
     else showMatches(out);
-  } catch (e) { say($('msg'), e.message, 'bad'); }
+    if (!state.code) showRecent();
+  } catch (e) { say($('msg'), e.message, 'bad'); showRecent(); }
+}
+
+// Recent matters (6.5): the last matters worked on anywhere in Equinox Studio, newest first, under the Find box while
+// no matter is open
+async function showRecent() {
+  const box = $('recent');
+  try {
+    const out = await call('recent', {});
+    const list = out.matters || [];
+    if (state.code || !list.length) { box.hidden = true; return; }
+    box.innerHTML = '<div class="recent-hd">Recent matters</div>' + list.map(function (m) {
+      return '<a class="recent-item" data-recent="' + esc(m.code) + '" title="Open ' + esc(m.code) + '"><b>' + esc(m.code) + '</b>' +
+        (m.title ? '<span>' + esc(m.title) + '</span>' : '') + '</a>';
+    }).join('');
+    box.hidden = false;
+  } catch (e) { box.hidden = true; }   // a script before v0.0.253, or offline: no list
+}
+function pickRecent(e) {
+  const a = e.target.closest('[data-recent]'); if (!a) return;
+  const code = a.getAttribute('data-recent');
+  $('codeBox').value = code;
+  showMatches({ codes: [code], matters: [{ code: code, title: (a.querySelector('span') || {}).textContent || '' }], how: 'typed' });
 }
 
 async function typed(ev) {
@@ -155,6 +178,7 @@ function showMatches(out) {
 
 async function select(code) {
   state.code = code; state.matter = null; state.docs = null;
+  $('recent').hidden = true;
   Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (b) { b.classList.toggle('on', b.getAttribute('data-code') === code); });
   ['fileOut', 'sumOut', 'coOut'].forEach(function (id) { $(id).innerHTML = ''; });
   $('docs').hidden = true;
@@ -1117,6 +1141,7 @@ function wire() {
   $('closeSettings').onclick = closeSettings;
   $('showToken').onclick = function () { const t = $('setToken'); t.type = t.type === 'password' ? 'text' : 'password'; this.textContent = t.type === 'password' ? 'Show' : 'Hide'; };
   $('codeForm').onsubmit = typed;
+  $('recent').onclick = pickRecent;
   $('matches').onclick = function (e) { const b = e.target.closest('.pill'); if (b) select(b.getAttribute('data-code')); };
   $('fileBtn').onclick = fileToEquinox;
   $('sumBtn').onclick = insertSummary;

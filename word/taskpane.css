@@ -125,3 +125,10 @@ label.field select { flex: 1; min-width: 0; }
 .xpick .meta { color: var(--muted); font-size: 11px; }
 .out a { cursor: pointer; }
 p.small { font-size: 11px; }
+/* Recent matters (6.5): linked list under the Find box */
+.recent { margin: 4px 0 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.recent-hd { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+.recent-item { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; cursor: pointer; text-decoration: none; color: inherit; border-radius: 4px; }
+.recent-item b { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.recent-item span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.recent-item:hover { background: var(--soft); }
