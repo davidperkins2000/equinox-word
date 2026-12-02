@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.13.3';
+const PANE_VERSION = 'w0.13.4';
 // File to Equinox's "Also file to" list (family / linked IP, 3.10): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
@@ -558,7 +558,7 @@ async function newLetter() {
         store.set(KEY.pending, JSON.stringify({ code: state.code, recipient: r.recipient, tpl: id, name: r.name, fileName: r.fileName || '', tab: r.tab || '', taboff: r.taboff || '', email: r.email || '', subject: r.subject || '', html: r.docx ? '' : r.html,
           images: r.docx ? {} : r.images || {}, warnings: r.warnings || [], at: Date.now() }));
         base64 = r.docx || r.master; fileName = r.fileName || '';
-        if (r.docx) showWarnings(r.warnings);
+        showWarnings(r.warnings);   // including a Word document the script couldn't make
         if ((r.missing || []).length) out.insertAdjacentHTML('beforeend', '<div class="bad">Not found or not known: ' + esc(r.missing.join(', ')) + '</div>');
       } else {                    // a whole-document template: opened, then its codes filled
         const r = await call('template', { id: id });
