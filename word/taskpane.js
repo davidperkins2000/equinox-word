@@ -1,7 +1,7 @@
 /*
- * Eureka IP – Equinox for Word: the task pane (feature 13.7)
+ * Eureka IP – Equinox for Word: the task pane (feature 8.4.7)
  *
- * Talks to the Equinox Apps Script web app (Word.gs, features 13.1–13.6) with POST text/plain JSON
+ * Talks to the Equinox Apps Script web app (Word.gs, features 8.4.1–8.4.6) with POST text/plain JSON
  * { token, action, … }. The contract is in project doc claude/equinox-word-api.md.
  *
  * The web app address and token are typed into Settings once and kept in this Mac's Word storage
@@ -11,8 +11,8 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.13.2';
-// File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
+const PANE_VERSION = 'w0.13.3';
+// File to Equinox's "Also file to" list (family / linked IP, 3.10): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
 
@@ -131,7 +131,7 @@ async function start() {
   } catch (e) { say($('msg'), e.message, 'bad'); showRecent(); }
 }
 
-// Recent matters (6.5): the last matters worked on anywhere in Equinox Studio, newest first, under the Find box while
+// Recent matters (3.11): the last matters worked on anywhere in Equinox Studio, newest first, under the Find box while
 // no matter is open
 async function showRecent() {
   const box = $('recent');
@@ -240,7 +240,7 @@ function markAutoOpen() {
   } catch (e) { /* not supported here: the pane just doesn't open by itself */ }
 }
 
-// ---------- 13.5 File to Equinox ----------
+// ---------- 8.4.5 File to Equinox ----------
 // The document exactly as Word has it now (including changes not yet saved), in slices joined into base64
 function documentBase64() {
   return new Promise(function (resolve, reject) {
@@ -267,7 +267,7 @@ function toBase64(parts) {
   return btoa(bin);
 }
 
-// The related matters to also file to (the script's one list, 5.5.1): only this matter ticked to start with;
+// The related matters to also file to (the script's one list, 3.10): only this matter ticked to start with;
 // Whole family ticks every open family member. found: other codes in the document, listed last.
 async function loadFileTo(code, found) {
   const box = $('fileTo');
@@ -315,7 +315,7 @@ async function fileToEquinox() {
   });
 }
 
-// ---------- 13.6 Insert summary ----------
+// ---------- 8.4.6 Insert summary ----------
 async function insertSummary() {
   const out = $('sumOut');
   await busy($('sumBtn'), async function () {
@@ -337,7 +337,7 @@ async function insertSummary() {
   });
 }
 
-// ---------- 13.4 Open from Equinox ----------
+// ---------- 8.4.4 Open from Equinox ----------
 async function showDocs() {
   const box = $('docs');
   if (!box.hidden) { box.hidden = true; return; }
@@ -397,7 +397,7 @@ async function openCopy() {
   catch (e) { $('coOut').insertAdjacentHTML('beforeend', '<div class="bad">' + esc(e.message) + '</div>'); }
 }
 
-// ---------- 13.8 Letters ----------
+// ---------- 7.1 Letters ----------
 // Templates are Word files in the "Equinox letter templates" Drive folder. New letter opens one as a new
 // document and leaves a note (this add-in's storage, shared by its panes) so the pane in that new window knows
 // the matter and recipient and fills the fields straight away. Fill fields works on any open document.
@@ -484,7 +484,7 @@ function markDocMatter(code) {
 }
 
 async function loadLetter(code) {
-  // the templates, those that apply to this matter (category, subcategory, country: 13.15) first, the rest under
+  // the templates, those that apply to this matter (category, subcategory, country: 7.6) first, the rest under
   // "Other templates"; read again for each matter
   if (!state.templates || state.templatesFor !== code) {
     const was = $('tplSel').value;
@@ -502,7 +502,7 @@ async function loadLetter(code) {
   $('recipSel').innerHTML = (r.recipients || []).map(function (x) {
     return '<option value="' + esc(x.key) + '"' + (x.key === r.recipient ? ' selected' : '') + '>' + esc(x.label) + (x.email ? ' — ' + esc(x.email) : '') + '</option>';
   }).join('') || '<option value="">No contacts found in Equinox</option>';
-  // the email's addresses start as remembered for this matter or its associate or client (set in Studio, 13.13),
+  // the email's addresses start as remembered for this matter or its associate or client (set in Studio, 7.5),
   // else the recipient's email (To) and their cc in Equinox (Cc)
   const me = (r.recipients || []).filter(function (x) { return x.key === r.recipient; })[0] || {};
   state.mail = me.mail ? { to: me.mail.to.slice(), cc: me.mail.cc.slice(), bcc: me.mail.bcc.slice() } : { to: me.email ? [me.email] : [], cc: me.cc ? [me.cc] : [], bcc: [] };
@@ -885,7 +885,7 @@ async function applyTab() {
   } catch (e) { say(msg, e.message, 'bad'); }
 }
 
-// ---------- 13.9 PDF to Drive and Gmail ----------
+// ---------- 7.2 PDF to Drive and Gmail ----------
 function documentPdfBase64() {
   return new Promise(function (resolve, reject) {
     Office.context.document.getFileAsync(Office.FileType.Pdf, { sliceSize: 4194304 }, function (r) {
@@ -902,7 +902,7 @@ function documentPdfBase64() {
     });
   });
 }
-// ---------- 13.11 Export: the one export window, as in Studio ----------
+// ---------- 7.3 Export: the one export window, as in Studio ----------
 // File name and subject (the letter's own), then where each file goes: Drive, Equinox, attached to the Gmail
 // draft. Nothing ticked to start. The document as Word has it and Word's own PDF go up; the script's one sending
 // step does the rest (Drive through the one saver, Equinox through the filer, one watched draft).
