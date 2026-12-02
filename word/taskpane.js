@@ -11,7 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.13.1';
+const PANE_VERSION = 'w0.13.2';
 // File to Equinox's "Also file to" list (family / linked IP, 5.5.1): kept, but not shown for now (as in Studio's
 // export window). Set to true to bring it back.
 const SHOW_ALSO_FILE_TO = false;
@@ -484,10 +484,16 @@ function markDocMatter(code) {
 }
 
 async function loadLetter(code) {
-  if (!state.templates) {
-    try { state.templates = (await call('templates')).templates || []; } catch (e) { state.templates = []; }
-    $('tplSel').innerHTML = state.templates.length ? state.templates.map(function (t) {
-      return '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>'; }).join('') : '<option value="">No templates yet</option>';
+  // the templates, those that apply to this matter (category, subcategory, country: 13.15) first, the rest under
+  // "Other templates"; read again for each matter
+  if (!state.templates || state.templatesFor !== code) {
+    const was = $('tplSel').value;
+    try { state.templates = (await call('templates', { code: code })).templates || []; } catch (e) { state.templates = []; }
+    state.templatesFor = code;
+    const opt = function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === was ? ' selected' : '') + '>' + esc(t.name) + '</option>'; };
+    const fit = state.templates.filter(function (t) { return t.fits !== false; }), other = state.templates.filter(function (t) { return t.fits === false; });
+    $('tplSel').innerHTML = !state.templates.length ? '<option value="">No templates yet</option>' :
+      fit.map(opt).join('') + (other.length ? '<optgroup label="Other templates (not for ' + esc(code) + ')">' + other.map(opt).join('') + '</optgroup>' : '');
   }
   const tpl = (state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0] || {};
   const r = await call('letterFields', { code: code, recipient: state.recipientChosen ? state.recipient : '', to: tpl.to || 'client', codes: ['DATE'] });
