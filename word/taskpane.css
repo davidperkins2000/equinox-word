@@ -132,3 +132,12 @@ p.small { font-size: 11px; }
 .recent-item b { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .recent-item span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .recent-item:hover { background: var(--soft); }
+/* the dialogs (pane w0.14.0): the matter at the top, the window's own form below */
+body.dialog { padding-top: 6px; }
+body.dialog header { display: none; }
+.dlgmatter { border-bottom: 1px solid var(--line); padding: 4px 0 8px; margin-bottom: 8px; }
+.dlgmatter .row { flex-wrap: wrap; }
+.dlgmatter #dmTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dmFind { margin-top: 6px; }
+#lwin .field select { flex: 1; min-width: 0; }
+#lTabIn { flex: 1; min-width: 0; }

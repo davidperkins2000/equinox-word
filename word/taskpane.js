@@ -11,10 +11,7 @@
  * path tells the web app which matter it is. Nothing is deleted or overwritten in Equinox or Drive.
  */
 'use strict';
-const PANE_VERSION = 'w0.13.4';
-// File to Equinox's "Also file to" list (family / linked IP, 3.10): kept, but not shown for now (as in Studio's
-// export window). Set to true to bring it back.
-const SHOW_ALSO_FILE_TO = false;
+const PANE_VERSION = 'w0.14.0';
 
 const KEY = { url: 'eqxw.url', token: 'eqxw.token', img: 'eqxw.img', auto: 'eqxw.auto', pending: 'eqxw.pending', drive: 'eqxw.drive' };
 const store = {
@@ -64,6 +61,7 @@ async function busy(btn, fn) {
 }
 function openLink(url) {
   if (!url) return;
+  if (IN_DIALOG) { toParent({ act: 'link', url: url }); return; }
   try { if (Office.context.ui && Office.context.ui.openBrowserWindow) { Office.context.ui.openBrowserWindow(url); return; } } catch (e) { /* fall through */ }
   window.open(url, '_blank');
 }
@@ -115,6 +113,7 @@ async function start() {
       $('docLine').textContent = p ? 'New letter for ' + code + '. Save it in the matter\'s Drive folder when you\'re ready.' : 'Unsaved document for ' + code + '.';
       if (p && p.fileName) setDocFileName(p.fileName);
       if (p && p.tpl) setDocSetting('Equinox.template', p.tpl);
+      if (p && p.name) setDocSetting('Equinox.templateName', p.name);
       if (p && p.taboff && !p.tab) setDocSetting('Equinox.taboff', p.taboff);
       showFileName(docFileName());
       showMatches({ codes: [code], matters: [{ code: code, title: '' }], how: 'typed' });
@@ -180,17 +179,13 @@ async function select(code) {
   state.code = code; state.matter = null; state.docs = null;
   $('recent').hidden = true;
   Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (b) { b.classList.toggle('on', b.getAttribute('data-code') === code); });
-  ['fileOut', 'sumOut', 'coOut'].forEach(function (id) { $(id).innerHTML = ''; });
+  ['sumOut', 'coOut'].forEach(function (id) { $(id).innerHTML = ''; });
   $('docs').hidden = true;
-  const others = state.codes.filter(function (c) { return c !== code; });
-  if (SHOW_ALSO_FILE_TO) loadFileTo(code, others).catch(function () { $('fileTo').hidden = true; });
-  else $('fileTo').hidden = true;
   $('matter').hidden = false; $('matter').innerHTML = '<span class="muted">Loading ' + esc(code) + '…</span>';
   try {
     const out = await call('matter', { code: code, image: val(KEY.img) === '1' });
     if (state.code !== code) return;     // another matter was chosen meanwhile
     state.matter = out; renderMatter(out); $('actions').hidden = false;
-    loadLetter(code).catch(function () {});
     runIntent();
   } catch (e) { $('matter').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
 }
@@ -265,54 +260,6 @@ function toBase64(parts) {
     for (let i = 0; i < a.length; i += 0x8000) bin += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000));
   });
   return btoa(bin);
-}
-
-// The related matters to also file to (the script's one list, 3.10): only this matter ticked to start with;
-// Whole family ticks every open family member. found: other codes in the document, listed last.
-async function loadFileTo(code, found) {
-  const box = $('fileTo');
-  box.hidden = true; box.innerHTML = '';
-  const r = await call('related', { code: code, found: found });
-  if (state.code !== code) return;
-  const rows = [];
-  r.groups.forEach(function (g) {
-    const items = g.items.filter(function (it) { return !it.own; });
-    if (!items.length) return;
-    rows.push('<div class="grp">' + esc(g.kind === 'Found' ? 'In this document' : g.kind + (g.type ? ' — ' + g.type : '')) + '</div>');
-    items.forEach(function (it) {
-      rows.push('<label class="check"><input type="checkbox" data-code="' + esc(it.code) + '"> ' + esc(it.code) +
-        ' <span class="muted">' + esc([it.title, it.status].filter(Boolean).join(' · ')) + '</span></label>');
-    });
-  });
-  if (!rows.length) return;
-  const fam = r.family.filter(function (c) { return c !== code; });
-  box.innerHTML = '<div class="muted">Also file to:' + (fam.length ? ' <button id="wholeFam" class="small">Whole family (' + (fam.length + 1) + ')</button>' : '') + '</div>' + rows.join('');
-  box.hidden = false;
-  if (fam.length) $('wholeFam').onclick = function () {
-    const all = fam.every(function (c) { const x = box.querySelector('input[data-code="' + c + '"]'); return x && x.checked; });
-    fam.forEach(function (c) { const x = box.querySelector('input[data-code="' + c + '"]'); if (x) x.checked = !all; });
-  };
-}
-
-async function fileToEquinox() {
-  const out = $('fileOut');
-  state.doc = docInfo();
-  if (!state.doc.name) { out.innerHTML = '<div class="bad">Save the document in the matter\'s Drive folder first, so it has a name.</div>'; return; }
-  const ticked = Array.prototype.map.call(document.querySelectorAll('#fileTo input[data-code]:checked'), function (x) { return x.getAttribute('data-code'); });
-  const codes = [state.code].concat(ticked.filter(function (c) { return c !== state.code; }));
-  out.innerHTML = '<div class="muted">Reading the document…</div>';
-  await busy($('fileBtn'), async function () {
-    try {
-      const b64 = await documentBase64();
-      out.innerHTML = '<div class="muted">Filing ' + esc(state.doc.name) + ' (' + size(Math.floor(b64.length * 3 / 4)) + ')…</div>';
-      const r = await call('file', { codes: codes, name: state.doc.name, path: state.doc.path, base64: b64 });
-      out.innerHTML = (r.results || []).map(function (x) {
-        const good = x.outcome === 'filed';
-        return '<div class="' + (good ? 'good' : '') + '">' + esc(x.code) + ': ' + esc(x.outcome) + (x.docId ? ' (Equinox document ' + esc(x.docId) + ')' : '') + '</div>';
-      }).join('') + (r.copies ? '<div class="muted">Each copy\'s notes: ' + esc(r.copies) + '</div>' : '') +
-        (r.inDrive ? '' : '<div class="muted">Not matched to a Drive file, so it was filed by name and contents.</div>');
-    } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
-  });
 }
 
 // ---------- 8.4.6 Insert summary ----------
@@ -407,13 +354,13 @@ function pendingLetter() {
 }
 function docMatter() { try { return Office.context.document.settings.get('Equinox.matter') || ''; } catch (e) { return ''; } }
 // the email subject kept with the document: the letter template's (from New letter) or your own
-function docSubject() { try { return Office.context.document.settings.get('Equinox.subject') || ''; } catch (e) { return ''; } }
+function docSubject() { if (IN_DIALOG) return D0.subject || ''; try { return Office.context.document.settings.get('Equinox.subject') || ''; } catch (e) { return ''; } }
 function setDocSubject(s) {
   try { const st = Office.context.document.settings; if ((st.get('Equinox.subject') || '') === s) return; if (s) st.set('Equinox.subject', s); else st.remove('Equinox.subject'); st.saveAsync(function () {}); } catch (e) { /* not kept */ }
 }
 // the file name Studio would give the letter (letterBuild's fileName: the template's File names part filled for the
 // matter), kept with the document until it's saved, and offered as the name when it is
-function docFileName() { try { return Office.context.document.settings.get('Equinox.fileName') || ''; } catch (e) { return ''; } }
+function docFileName() { if (IN_DIALOG) return D0.fileName || ''; try { return Office.context.document.settings.get('Equinox.fileName') || ''; } catch (e) { return ''; } }
 function setDocFileName(s) {
   try { const st = Office.context.document.settings; if ((st.get('Equinox.fileName') || '') === s) return; st.set('Equinox.fileName', s); st.saveAsync(function () {}); } catch (e) { /* not kept */ }
 }
@@ -426,12 +373,12 @@ function showFileName(name) {
     '<button id="exportBtn2">Export…</button><button id="copyNameBtn" class="small">Copy name</button></div><div id="fileNameMsg" class="msg"></div></div>');
   $('saveDocBtn').onclick = function () { saveToMatter(name); };
   $('openDocBtn').onclick = openSaved;
-  $('exportBtn2').onclick = openExport;
+  $('exportBtn2').onclick = function () { openDialog('export'); };
   $('copyNameBtn').onclick = function () { copyText(name, $('fileNameMsg')); };
 }
 // Save: the document as Word has it now, saved by the script in the matter's Drive folder under the letter's file
 // name; saving again replaces that same file (its ID is kept with the document)
-function docSaved() { try { return JSON.parse(Office.context.document.settings.get('Equinox.saved') || '{}') || {}; } catch (e) { return {}; } }
+function docSaved() { if (IN_DIALOG) return D0.saved || {}; try { return JSON.parse(Office.context.document.settings.get('Equinox.saved') || '{}') || {}; } catch (e) { return {}; } }
 function setDocSaved(o) { try { const st = Office.context.document.settings; st.set('Equinox.saved', JSON.stringify(o)); st.saveAsync(function () {}); } catch (e) { /* not kept */ } }
 async function saveToMatter(name) {
   const msg = $('fileNameMsg');
@@ -483,36 +430,6 @@ function markDocMatter(code) {
   try { const st = Office.context.document.settings; if (st.get('Equinox.matter') === code) return; st.set('Equinox.matter', code); st.saveAsync(function () {}); } catch (e) { /* not kept */ }
 }
 
-async function loadLetter(code) {
-  // the templates, those that apply to this matter (category, subcategory, country: 7.6) first, the rest under
-  // "Other templates"; read again for each matter
-  if (!state.templates || state.templatesFor !== code) {
-    const was = $('tplSel').value;
-    try { state.templates = (await call('templates', { code: code })).templates || []; } catch (e) { state.templates = []; }
-    state.templatesFor = code;
-    const opt = function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === was ? ' selected' : '') + '>' + esc(t.name) + '</option>'; };
-    const fit = state.templates.filter(function (t) { return t.fits !== false; }), other = state.templates.filter(function (t) { return t.fits === false; });
-    $('tplSel').innerHTML = !state.templates.length ? '<option value="">No templates yet</option>' :
-      fit.map(opt).join('') + (other.length ? '<optgroup label="Other templates (not for ' + esc(code) + ')">' + other.map(opt).join('') + '</optgroup>' : '');
-  }
-  const tpl = (state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0] || {};
-  const r = await call('letterFields', { code: code, recipient: state.recipientChosen ? state.recipient : '', to: tpl.to || 'client', codes: ['DATE'] });
-  if (state.code !== code) return;
-  state.letter = r; state.recipient = r.recipient || '';
-  $('recipSel').innerHTML = (r.recipients || []).map(function (x) {
-    return '<option value="' + esc(x.key) + '"' + (x.key === r.recipient ? ' selected' : '') + '>' + esc(x.label) + (x.email ? ' — ' + esc(x.email) : '') + '</option>';
-  }).join('') || '<option value="">No contacts found in Equinox</option>';
-  // the email's addresses start as remembered for this matter or its associate or client (set in Studio, 7.5),
-  // else the recipient's email (To) and their cc in Equinox (Cc)
-  const me = (r.recipients || []).filter(function (x) { return x.key === r.recipient; })[0] || {};
-  state.mail = me.mail ? { to: me.mail.to.slice(), cc: me.mail.cc.slice(), bcc: me.mail.bcc.slice() } : { to: me.email ? [me.email] : [], cc: me.cc ? [me.cc] : [], bcc: [] };
-  renderMail();
-  state.stdSubject = r.subject || '';
-  $('subjIn').value = docSubject() || state.stdSubject;
-  showWarnings(r.warnings);
-  readTab().catch(function () {});
-  return r;
-}
 // To / Cc / Bcc for the export window's Gmail draft: what is chosen, as chips, and a dropdown of every contact on the matter with an email
 function renderMail() {
   const box = $('mailTo'); if (!box) return;   // in the export window, under Gmail draft
@@ -533,42 +450,6 @@ function renderMail() {
 function showWarnings(w) {
   const box = $('letterWarn');
   if (box) box.innerHTML = (w || []).map(function (x) { return '<div class="codes">' + esc(x) + '</div>'; }).join('');
-}
-async function lettersReady() {
-  if (!state.code) throw new Error('Choose the matter first.');
-  if (!state.letter || state.letter.code !== state.code || (state.letter.recipient || '') !== (state.recipient || '')) await loadLetter(state.code);
-  return state.letter;
-}
-
-async function newLetter() {
-  const out = $('letterOut');
-  await busy($('letterBtn'), async function () {
-    try {
-      if (!canCreate()) throw new Error('This version of Word can\'t open a new document from the add-in.');
-      const id = $('tplSel').value;
-      if (!id) { out.innerHTML = '<div class="bad">No templates in the "Equinox letter templates" Drive folder yet.</div>'; return; }
-      const t = (state.templates || []).filter(function (x) { return x.id === id; })[0] || {};
-      out.innerHTML = '<div class="muted">Putting together ' + esc(t.name || 'the letter') + '…</div>';
-      let base64, fileName = '';
-      if (t.kind === 'parts') {   // master + header + content + sign-off, filled by the script
-        const r = await call('letterBuild', { code: state.code, recipient: state.recipientChosen ? state.recipient : '', id: id });
-        // the finished document, made by the script as Studio's Open in Word makes it (pictures placed, tables, page
-        // breaks), so the new window only fills any codes left in the letterhead; else (an older script) the master,
-        // and the pane there writes the letter in
-        store.set(KEY.pending, JSON.stringify({ code: state.code, recipient: r.recipient, tpl: id, name: r.name, fileName: r.fileName || '', tab: r.tab || '', taboff: r.taboff || '', email: r.email || '', subject: r.subject || '', html: r.docx ? '' : r.html,
-          images: r.docx ? {} : r.images || {}, warnings: r.warnings || [], at: Date.now() }));
-        base64 = r.docx || r.master; fileName = r.fileName || '';
-        showWarnings(r.warnings);   // including a Word document the script couldn't make
-        if ((r.missing || []).length) out.insertAdjacentHTML('beforeend', '<div class="bad">Not found or not known: ' + esc(r.missing.join(', ')) + '</div>');
-      } else {                    // a whole-document template: opened, then its codes filled
-        const r = await call('template', { id: id });
-        store.set(KEY.pending, JSON.stringify({ code: state.code, recipient: state.recipient, tpl: id, email: t.email || '', at: Date.now() }));
-        base64 = r.base64;
-      }
-      await Word.run(async function (ctx) { ctx.application.createDocument(base64).open(); await ctx.sync(); });
-      out.innerHTML = '<div class="good">Opened in a new window.</div>' + (fileName ? '<div class="muted">File name: <b>' + esc(fileName) + '.docx</b> (Save in that window saves it in the matter\'s Drive folder)</div>' : '') + '<div class="muted">The Equinox pane there writes the letter. If it doesn\'t open by itself, choose Equinox → Fill fields in that window.</div>';
-    } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
-  });
 }
 
 // The letter's HTML (header, content, sign-off from letterBuild) written into this document where the master says
@@ -712,7 +593,7 @@ async function buildLetter() {
     showWarnings(p.warnings);
     out.innerHTML = '<div class="good">' + esc(p.name || 'Letter') + ' written for ' + esc(state.code) + '.</div>' +
       (unknown.length ? '<div class="codes bad">No such Word style in the master, so Normal was used: ' + esc(unknown.join(', ')) + '</div>' : '') +
-      '<div class="muted">Save it in the matter\'s Drive folder, then Save PDF or Email PDF.</div>';
+      '<div class="muted">Save it in the matter\'s Drive folder, then Export….</div>';
     // codes in the master itself (letterhead, footer) and any the parts left
     await fillFields(true);
   } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
@@ -723,7 +604,7 @@ async function buildLetter() {
 async function fillFields(after) {
   const out = $('letterOut');
   after = after === true;
-  await busy($('fillBtn'), async function () {
+  await (async function () {
     try {
       if (!state.code) throw new Error('Choose the matter first.');
       const parts = async function (ctx) {
@@ -789,100 +670,13 @@ async function fillFields(after) {
       if (!L.live) h.push('<div class="muted">Equinox couldn\'t be reached, so details came from the index only.</div>');
       out.innerHTML = h.join('');
     } catch (e) { if (after) out.insertAdjacentHTML('beforeend', '<div class="bad">' + esc(e.message) + '</div>'); else out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
-  });
+  })();
 }
 
-// ---------- the letter tab (as Studio's) ----------
-// The gold tab above Dear …: found by its content control (tag eqx-letter-tab, title its words), or in a letter made
-// before w0.9.7 by its shape's name "Letter tab". Turning it off removes it (its words are kept for turning it on
-// again); changing the words redraws it to fit (letterTab makes it as letterDocx_ does). For a new letter not yet
-// saved, the file name and the email subject follow the tab.
+// ---------- the document's own settings ----------
 function docSetting(k) { try { return Office.context.document.settings.get(k) || ''; } catch (e) { return ''; } }
 function setDocSetting(k, v) {
   try { const st = Office.context.document.settings; if ((st.get(k) || '') === v) return; if (v) st.set(k, v); else st.remove(k); st.saveAsync(function () {}); } catch (e) { /* not kept */ }
-}
-const TAB_TAG = 'eqx-letter-tab';
-// where the tab is: { cc } (content control) or { para } (an older letter's paragraph), with its words
-async function findTab(ctx) {
-  const ccs = ctx.document.contentControls.getByTag(TAB_TAG); ccs.load('items/title');
-  await ctx.sync();
-  if (ccs.items.length) return { cc: ccs.items[0], words: ccs.items[0].title || '' };
-  const paras = ctx.document.body.paragraphs; paras.load('items/text,items/style');
-  await ctx.sync();
-  const looks = [];
-  for (let i = 0; i < paras.items.length && i < 80; i++) {
-    const p = paras.items[i];
-    if (/^Dear\b/.test(p.text.trim()) || p.style === 'Letter Salutation') break;
-    if (p.text.trim().length <= 60) looks.push({ para: p, ox: p.getOoxml() });   // the tab's own words may count as its text
-  }
-  if (!looks.length) return null;
-  await ctx.sync();
-  for (const l of looks) {
-    const x = l.ox.value || '';
-    if (/name="Letter tab"/.test(x)) {
-      const m = /<w:txbxContent>[\s\S]*?<w:t[^>]*>([^<]*)<\/w:t>/.exec(x);
-      return { para: l.para, words: m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"') : '' };
-    }
-  }
-  return null;
-}
-async function readTab() {
-  if (!canCreate()) { $('tabOn').disabled = $('tabIn').disabled = true; return; }
-  const t = await Word.run(async function (ctx) { const f = await findTab(ctx); return f ? { on: true, words: f.words } : null; });
-  state.tab = t || { on: false, words: docSetting('Equinox.taboff') };
-  $('tabOn').checked = state.tab.on; $('tabIn').value = state.tab.words || '';
-  say($('tabMsg'), '');
-}
-async function applyTab() {
-  const msg = $('tabMsg'), words = $('tabIn').value.replace(/\s+/g, ' ').trim();
-  let on = $('tabOn').checked;
-  if (on && !words) { say(msg, 'Type the tab\'s words first.', 'bad'); $('tabOn').checked = false; on = false; }
-  const was = state.tab || { on: false, words: '' };
-  if (on === was.on && (!on || words === was.words)) { if (!on) setDocSetting('Equinox.taboff', words); return; }
-  say(msg, on ? 'Putting in the tab…' : 'Taking out the tab…');
-  try {
-    const r = await call('letterTab', { words: on ? words : '', code: state.code, id: docSetting('Equinox.template'), recipient: state.recipient });
-    const done = await Word.run(async function (ctx) {
-      const f = await findTab(ctx);
-      let anchor = null;
-      if (f) {
-        const range = f.cc ? f.cc.getRange('Whole') : f.para.getRange('Whole');
-        anchor = range.paragraphs.getLast().getNextOrNullObject();
-      } else {
-        const paras = ctx.document.body.paragraphs; paras.load('items/text,items/style');
-        await ctx.sync();
-        anchor = paras.items.filter(function (p) { return p.style === 'Letter Salutation' || /^Dear\b/.test(p.text.trim()); })[0] || null;
-        if (!anchor && on) return 'There\'s no "Dear …" line to put the tab above.';
-      }
-      if (anchor) anchor.load('isNullObject');
-      await ctx.sync();
-      if (f) { if (f.cc) f.cc.delete(false); else f.para.delete(); }
-      if (on && anchor && !anchor.isNullObject) {
-        const np = anchor.insertParagraph('', 'Before');
-        np.insertOoxml(r.ooxml, 'Replace');
-        await ctx.sync();
-        // insertOoxml can leave an empty line after the tab
-        const prev = anchor.getPreviousOrNullObject(); prev.load('isNullObject,text');
-        const inTab = prev.parentContentControlOrNullObject; inTab.load('isNullObject');
-        await ctx.sync();
-        if (!prev.isNullObject && !prev.text.trim() && inTab.isNullObject) {
-          const ox = prev.getOoxml(); await ctx.sync();
-          if (!/Letter tab/.test(ox.value || '')) prev.delete();
-        }
-      }
-      await ctx.sync();
-      return '';
-    });
-    if (done) { say(msg, done, 'bad'); return; }
-    state.tab = { on: on, words: words };
-    setDocSetting('Equinox.taboff', on ? '' : words);
-    // a new letter not yet saved: its file name and subject follow the tab
-    if (!state.doc.name && !docSaved().id && r.fileName) { setDocFileName(r.fileName); showFileName(r.fileName); }
-    if (r.subject !== undefined && (!docSubject() || docSubject() === state.stdSubject)) {
-      state.stdSubject = r.subject; setDocSubject(r.subject); $('subjIn').value = r.subject;
-    }
-    say(msg, on ? 'Tab: ' + words : 'Tab off.', 'good');
-  } catch (e) { say(msg, e.message, 'bad'); }
 }
 
 // ---------- 7.2 PDF to Drive and Gmail ----------
@@ -914,27 +708,6 @@ function recipientLabel() {
 function exportName() {
   const saved = (docSaved().name || '').replace(/\.docx$/i, '');
   return saved || docFileName() || String(state.doc.name || '').replace(/\.(docx?|pdf)$/i, '');
-}
-async function openExport() {
-  try {
-    if (!state.code) { say($('msg'), 'Choose the matter first.', 'bad'); return; }
-    await lettersReady();
-  } catch (e) { say($('msg'), e.message, 'bad'); return; }
-  state.doc = docInfo();
-  $('xFor').textContent = 'Filled for ' + recipientLabel() + ' · ' + state.code;
-  $('xName').value = exportName();
-  $('xSubject').value = $('subjIn').value;
-  document.querySelectorAll('#xwin input[type=checkbox]').forEach(function (x) { x.checked = false; });
-  X.picked = {}; X.tab = ''; $('xPicked').textContent = ''; $('xPicker').hidden = true; $('xAttach').value = 'none'; setBody('cover');
-  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.classList.remove('on'); });
-  $('xMsg').textContent = ''; $('xOut').innerHTML = ''; $('xGo').disabled = false; $('xClose').textContent = 'Cancel';
-  renderMail();
-  showDraftParts();
-  $('main').hidden = true; $('settings').hidden = true; $('xwin').hidden = false;
-  window.scrollTo(0, 0);
-}
-function closeExport() {
-  $('xwin').hidden = true; $('main').hidden = false;
 }
 function showDraftParts() { $('xMore').hidden = !$('xDraft').checked; }
 // the message: a cover email with the letter attached, or the letter itself as the email
@@ -1072,71 +845,303 @@ async function pickerTab(tab) {
     box.innerHTML = rows.join('') || '<div class="grp">' + esc(R.error || R.empty || 'Nothing here.') + '</div>';
   } catch (e) { box.innerHTML = '<div class="grp bad">' + esc(e.message) + '</div>'; }
 }
-async function doExport() {
+
+
+// ---------- 8.4 The ribbon's windows: Export… and New letter… (w0.14.0) ----------
+// The ribbon's buttons run in the add-in's shared runtime: this page, loaded once per document, with or without the
+// pane showing. Each opens this page again in a window of its own (?view=export or ?view=letter; what it starts
+// from is in the address's # part, which never leaves the Mac). A window can't touch the document, so it collects
+// the choices and hands them back (messageParent); the runtime reads the document, calls the web app and answers
+// (messageChild). Without that answer (an older Word), the window closes and the result shows in the pane.
+const VIEW = (function () { try { return new URLSearchParams(location.search).get('view') || ''; } catch (e) { return ''; } })();
+const IN_DIALOG = VIEW === 'export' || VIEW === 'letter';
+const D0 = (function () { try { return IN_DIALOG ? JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}') : {}; } catch (e) { return {}; } })();
+let dlg = null;
+
+// --- the runtime's side ---
+async function openDialog(view, event) {
+  try { if (state.ready) await state.ready; } catch (e) { /* the window can find the matter itself */ }
+  state.doc = docInfo();
+  if (!val(KEY.url) || !val(KEY.token)) { await showPane(); openSettings('Type the web app address and token first.'); done(event); return; }
+  const init = { url: val(KEY.url), token: val(KEY.token), code: state.code || docMatter() || '', recipient: state.recipient || '',
+    recipientChosen: !!state.recipientChosen, doc: state.doc, saved: docSaved(), fileName: docFileName(), subject: docSubject(),
+    emailTpl: state.emailTpl || '', templateName: docSetting('Equinox.templateName') };
+  const url = location.href.split(/[?#]/)[0] + '?view=' + view + '#' + encodeURIComponent(JSON.stringify(init));
+  try {
+    Office.context.ui.displayDialogAsync(url, { height: view === 'export' ? 88 : 62, width: 34, displayInIframe: false }, function (res) {
+      if (res.status !== Office.AsyncResultStatus.Succeeded) showPaneMsg('The window couldn\'t open: ' + ((res.error && res.error.message) || 'unknown'));
+      else {
+        dlg = res.value;
+        dlg.addEventHandler(Office.EventType.DialogMessageReceived, onDialogMessage);
+        dlg.addEventHandler(Office.EventType.DialogEventReceived, function () { dlg = null; });
+      }
+      done(event);
+    });
+  } catch (e) { showPaneMsg(e.message); done(event); }
+}
+function done(event) { try { if (event && event.completed) event.completed(); } catch (e) { /* not a ribbon call */ } }
+function showPane() { try { return Office.addin.showAsTaskpane(); } catch (e) { return Promise.resolve(); } }
+function showPaneMsg(text, kind) { showPane(); say($('msg'), text, kind || 'bad'); }
+function closeDialog() { try { if (dlg) dlg.close(); } catch (e) { /* already closed */ } dlg = null; }
+function toDialog(o) { try { if (dlg && dlg.messageChild) { dlg.messageChild(JSON.stringify(o)); return true; } } catch (e) { /* no answer channel */ } return false; }
+async function onDialogMessage(arg) {
+  let m; try { m = JSON.parse(arg.message); } catch (e) { return; }
+  if (m.act === 'close') { closeDialog(); return; }
+  if (m.act === 'link') { openLink(m.url); return; }
+  // the answer goes back to the window; without that channel the window closes and the pane shows it
+  const reply = function (o) {
+    if (toDialog(o) || o.act === 'progress') return;
+    closeDialog(); showPane();
+    $('letterOut').innerHTML = o.act === 'error' ? '<div class="bad">' + esc(o.error) + '</div>' : (o.html || '');
+  };
+  try {
+    const r = m.act === 'export' ? await runExport(m.job, reply) : m.act === 'letter' ? await runLetter(m.job, reply) : null;
+    if (r) reply(Object.assign({ act: 'done' }, r));
+  } catch (e) { reply({ act: 'error', error: e.message }); }
+}
+// Export: the document as Word has it and Word's own PDF, as the window asked; the script's one sending step does the
+// rest (Drive through the one saver, Equinox through the filer, Downloads through the browser, one watched draft)
+async function runExport(job, reply) {
+  const req = job.req;
+  if (job.needWord) { reply({ act: 'progress', text: 'Reading the document…' }); req.docxBase64 = await documentBase64(); }
+  if (job.needPdf) { reply({ act: 'progress', text: 'Making the PDF…' }); req.pdfBase64 = await documentPdfBase64(); }
+  let html = '';
+  if (job.doFiles) {
+    reply({ act: 'progress', text: 'Exporting…' });
+    const r = await call('exportLetter', req);
+    markDocMatter(job.code);
+    const subj = String(req.subject || '').trim(); setDocSubject(subj && subj !== job.stdSubject ? subj : '');
+    if (r.fileId) {
+      const was = docSaved();
+      setDocSaved({ id: r.fileId, name: r.name, url: 'https://drive.google.com/file/d/' + r.fileId + '/view', folderUrl: r.folderUrl,
+        drivePath: was.id === r.fileId ? was.drivePath : '', mine: was.id === r.fileId ? !!was.mine : false });
+      if ($('fileNameNow')) $('fileNameNow').textContent = r.name;
+      if ($('openDocBtn')) $('openDocBtn').disabled = false;
+    }
+    html = '<div class="good">Exported, to ' + esc(r.recipient || '') + ':</div>' + (r.done || []).map(function (d) {
+      return '<div><b>' + esc(d.what) + '</b> → ' + esc(d.where) + ': ' + (d.url ? '<a data-href="' + esc(d.url) + '">' + esc(d.name) + '</a>' : esc(d.name)) + (d.outcome ? ' — ' + esc(d.outcome) : '') + '</div>';
+    }).join('') + (r.warnings || []).map(function (w) { return '<div class="bad">' + esc(w) + '</div>'; }).join('') +
+      (r.downloadUrl ? '<div class="muted">Downloads: your browser is saving ' + esc((r.downloadNames || []).join(' and ')) + ' (<a data-href="' + esc(r.downloadUrl) + '">again</a>).</div>' : '') +
+      (r.folderUrl ? '<div><a data-href="' + esc(r.folderUrl) + '">Open the Drive folder</a></div>' : '');
+    if (r.draftUrl) openLink(r.draftUrl);
+    if (r.downloadUrl) openLink(r.downloadUrl);
+  }
+  if (job.asLetter) {
+    reply({ act: 'progress', text: 'Reading the letter for Studio…', html: html });
+    const h = await call('toStudio', { code: job.code, recipient: job.recipient, template: job.template || '', html: await documentStudioHtml(),
+      name: req.name, subject: req.subject, mail: job.mail || null });
+    html += '<div class="good">Opened in Studio as Letter as email: choose the layout, addresses and attachments there, then Export.</div>' +
+      '<div><a data-href="' + esc(h.url) + '">Open Studio again</a></div>';
+    openLink(h.url);
+  }
+  return { html: html };
+}
+// New letter: the script puts the letter together (the finished Word document, with the chosen addressee and letter
+// tab); it opens in a new window, whose pane fills any codes left in the letterhead
+async function runLetter(job, reply) {
+  if (!canCreate()) throw new Error('This version of Word can\'t open a new document from the add-in.');
+  let base64, fileName = '', notes = '';
+  reply({ act: 'progress', text: 'Putting together ' + (job.name || 'the letter') + '…' });
+  if (job.kind === 'parts') {
+    const r = await call('letterBuild', { code: job.code, recipient: job.recipient, id: job.id, tab: job.tab });
+    store.set(KEY.pending, JSON.stringify({ code: job.code, recipient: r.recipient, tpl: job.id, name: r.name, fileName: r.fileName || '', tab: r.tab || '', taboff: r.taboff || '',
+      email: r.email || '', subject: r.subject || '', html: r.docx ? '' : r.html, images: r.docx ? {} : r.images || {}, warnings: r.warnings || [], at: Date.now() }));
+    base64 = r.docx || r.master; fileName = r.fileName || '';
+    notes = (r.warnings || []).map(function (w) { return '<div class="codes">' + esc(w) + '</div>'; }).join('') +
+      ((r.missing || []).length ? '<div class="bad">Not found or not known: ' + esc(r.missing.join(', ')) + '</div>' : '');
+  } else {   // a whole-document template: opened, then its codes filled
+    const r = await call('template', { id: job.id });
+    store.set(KEY.pending, JSON.stringify({ code: job.code, recipient: job.recipient, tpl: job.id, name: job.name || '', email: job.email || '', at: Date.now() }));
+    base64 = r.base64;
+  }
+  await Word.run(async function (ctx) { ctx.application.createDocument(base64).open(); await ctx.sync(); });
+  return { html: '<div class="good">Opened in a new window.</div>' + (fileName ? '<div class="muted">File name: <b>' + esc(fileName) + '.docx</b></div>' : '') + notes, opened: true };
+}
+
+// --- the window's side ---
+function toParent(o) { try { Office.context.ui.messageParent(JSON.stringify(o)); } catch (e) { /* not in a window */ } }
+function canHear() { try { return Office.context.requirements.isSetSupported('DialogApi', '1.2'); } catch (e) { return false; } }
+let waiting = null;   // the job waiting for the runtime's answer
+function fromParent(arg) {
+  let m; try { m = JSON.parse(arg.message); } catch (e) { return; }
+  const w = waiting; if (!w) return;
+  if (m.act === 'progress') { w.out.innerHTML = (m.html || '') + '<div class="muted">' + esc(m.text) + '</div>'; return; }
+  waiting = null; w.btn.disabled = false; w.btn.classList.remove('busy');
+  w.out.innerHTML = m.act === 'error' ? '<div class="bad">' + esc(m.error) + '</div>' : (m.html || '');
+  if (m.act !== 'error') w.done(m);
+}
+function sendJob(act, job, btn, out, then) {
+  btn.disabled = true; btn.classList.add('busy');
+  out.innerHTML = '<div class="muted">' + (canHear() ? 'Working…' : 'Working… the result will show in the Equinox pane.') + '</div>';
+  waiting = { btn: btn, out: out, done: then || function () {} };
+  toParent({ act: act, job: job });
+}
+function dialogStart() {
+  document.body.classList.add('dialog');
+  mem[KEY.url] = D0.url || ''; mem[KEY.token] = D0.token || '';
+  state.code = D0.code || ''; state.recipient = D0.recipient || ''; state.recipientChosen = !!D0.recipientChosen;
+  state.emailTpl = D0.emailTpl || ''; state.doc = D0.doc || { name: '', path: '' };
+  try { Office.context.ui.addHandlerAsync(Office.EventType.DialogParentMessageReceived, fromParent); } catch (e) { /* older Word: the pane shows the result */ }
+  $('main').hidden = true; $('dlgMatter').hidden = false;
+  $(VIEW === 'export' ? 'xwin' : 'lwin').hidden = false;
+  showDialogMatter();
+}
+// the matter at the top of the window: the document's, or found here (Find, or a recent one)
+function goBtn() { return $(VIEW === 'export' ? 'xGo' : 'lGo'); }
+async function showDialogMatter() {
+  $('dmCode').textContent = state.code || 'none chosen'; $('dmTitle').textContent = '';
+  goBtn().disabled = !state.code;
+  if (!state.code) { $('dmFind').hidden = false; $('dmChange').hidden = true; dmRecent(); return; }
+  $('dmFind').hidden = true; $('dmChange').hidden = false;
+  call('lookup', { text: state.code }).then(function (o) {
+    const m = (o.matters || []).filter(function (x) { return x.code === state.code; })[0]; if (m) $('dmTitle').textContent = m.title || '';
+  }).catch(function () {});
+  if (VIEW === 'export') await exportInit(); else await letterInit();
+}
+async function dmRecent() {
+  const box = $('dmRecent');
+  try {
+    const list = (await call('recent', {})).matters || [];
+    box.innerHTML = list.length ? '<div class="recent-hd">Recent matters</div>' + list.map(function (m) {
+      return '<a class="recent-item" data-pick="' + esc(m.code) + '"><b>' + esc(m.code) + '</b>' + (m.title ? '<span>' + esc(m.title) + '</span>' : '') + '</a>'; }).join('') : '';
+    box.hidden = !list.length;
+  } catch (e) { box.hidden = true; }
+}
+async function dmFind(ev) {
+  ev.preventDefault();
+  const t = $('dmBox').value.trim(); if (!t) return;
+  $('dmMatches').innerHTML = '<span class="muted">Looking up…</span>';
+  try {
+    const o = await call('lookup', { text: t });
+    $('dmMatches').innerHTML = (o.matters || []).map(function (m) { return '<button class="pill" data-pick="' + esc(m.code) + '" title="' + esc(m.title) + '">' + esc(m.code) + '</button>'; }).join('') ||
+      '<span class="bad">No matter found for that.</span>';
+  } catch (e) { $('dmMatches').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+}
+function dmPick(code) {
+  if (code !== state.code) { state.recipient = ''; state.recipientChosen = false; state.letter = null; }
+  state.code = code; $('dmBox').value = ''; $('dmMatches').innerHTML = '';
+  showDialogMatter();
+}
+// the matter's addressees, their email addresses and the standard subject (letterFields)
+async function letterData(to) {
+  const r = await call('letterFields', { code: state.code, recipient: state.recipientChosen ? state.recipient : '', to: to || 'client', codes: ['DATE'] });
+  state.letter = r; state.recipient = r.recipient || '';
+  const me = (r.recipients || []).filter(function (x) { return x.key === r.recipient; })[0] || {};
+  state.mail = me.mail ? { to: me.mail.to.slice(), cc: me.mail.cc.slice(), bcc: me.mail.bcc.slice() } : { to: me.email ? [me.email] : [], cc: me.cc ? [me.cc] : [], bcc: [] };
+  state.stdSubject = r.subject || '';
+  return r;
+}
+// Export's window: what to send where (7.3); nothing ticked to start
+async function exportInit() {
+  $('xFor').textContent = 'Reading ' + state.code + '…';
+  document.querySelectorAll('#xwin input[type=checkbox]').forEach(function (x) { x.checked = false; });
+  X.picked = {}; X.tab = ''; $('xPicked').textContent = ''; $('xPicker').hidden = true; $('xAttach').value = 'none'; setBody('cover');
+  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.classList.remove('on'); });
+  $('xMsg').textContent = ''; $('xOut').innerHTML = ''; $('xClose').textContent = 'Cancel';
+  try { await letterData('client'); } catch (e) { say($('xMsg'), e.message, 'bad'); return; }
+  $('xFor').textContent = 'For ' + recipientLabel() + ' · ' + state.code;
+  $('xName').value = exportName();
+  $('xSubject').value = D0.subject || state.stdSubject || '';
+  renderMail(); showDraftParts();
+}
+function exportGo() {
   const opt = { word: {}, pdf: {}, email: {} }, start = {};
   document.querySelectorAll('#xwin input[data-f]').forEach(function (x) { opt[x.getAttribute('data-f')][x.getAttribute('data-k')] = x.checked; });
   document.querySelectorAll('#xwin input[data-s]').forEach(function (x) { start[x.getAttribute('data-s')] = opt.email.draft && x.checked; });
-  const any = function (o) { return !!(o.drive || o.equinox); };
+  const any = function (o) { return !!(o.drive || o.equinox || o.download); };
   if (!any(opt.word) && !any(opt.pdf) && !opt.email.draft) { say($('xMsg'), 'Tick at least one.', 'bad'); return; }
-  // Letter as email is made in Studio, from the letter as it is now (toStudio); a cover email is made here
+  say($('xMsg'), '');
+  // Letter as email is made in Studio, from the document as it is now (toStudio); a cover email is made here
   const asLetter = opt.email.draft && X.body === 'letter', draft = opt.email.draft && !asLetter;
   const attach = draft ? $('xAttach').value : 'none';
-  const needWord = any(opt.word) || attach === 'word' || attach === 'both', needPdf = any(opt.pdf) || attach === 'pdf' || attach === 'both';
-  const doFiles = any(opt.word) || any(opt.pdf) || draft;
-  const out = $('xOut');
-  await busy($('xGo'), async function () {
-    try {
-      say($('xMsg'), '');
-      const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: draft, attach: attach }, start: start,
-        subject: $('xSubject').value.trim(), replaceId: docSaved().id || '' };
-      if (draft) {
-        const M = state.mail || { to: [], cc: [], bcc: [] };
-        req.to = M.to; req.cc = M.cc; req.bcc = M.bcc;
-        req.emailTemplateId = state.emailTpl || (((state.templates || []).filter(function (t) { return t.id === $('tplSel').value; })[0]) || {}).email || '';
-        const p = { d: [], q: [] };
-        Object.keys(X.picked).forEach(function (k) { p[k.slice(0, 1)].push(k.slice(2)); });
-        req.picked = p;
-      }
-      if (needWord) { out.innerHTML = '<div class="muted">Reading the document…</div>'; req.docxBase64 = await documentBase64(); }
-      if (needPdf) { out.innerHTML = '<div class="muted">Making the PDF…</div>'; req.pdfBase64 = await documentPdfBase64(); }
-      if (doFiles) out.innerHTML = '<div class="muted">Exporting…</div>';
-      const r = doFiles ? await call('exportLetter', req) : { done: [], warnings: [] };
-      markDocMatter(state.code);
-      // the subject as given here, kept with the document as the pane's own is
-      const subj = $('xSubject').value.trim(); $('subjIn').value = subj || state.stdSubject || ''; setDocSubject(subj && subj !== state.stdSubject ? subj : '');
-      if (r.fileId) {
-        const was = docSaved();
-        setDocSaved({ id: r.fileId, name: r.name, url: 'https://drive.google.com/file/d/' + r.fileId + '/view', folderUrl: r.folderUrl,
-          drivePath: was.id === r.fileId ? was.drivePath : '', mine: was.id === r.fileId ? !!was.mine : false });
-        if ($('fileNameNow')) $('fileNameNow').textContent = r.name;
-        if ($('openDocBtn')) $('openDocBtn').disabled = false;
-      }
-      out.innerHTML = '<div class="good">Exported, to ' + esc(r.recipient || '') + ':</div>' + (r.done || []).map(function (d) {
-        return '<div><b>' + esc(d.what) + '</b> → ' + esc(d.where) + ': ' + (d.url ? '<a data-href="' + esc(d.url) + '">' + esc(d.name) + '</a>' : esc(d.name)) + (d.outcome ? ' — ' + esc(d.outcome) : '') + '</div>';
-      }).join('') + (r.warnings || []).map(function (w) { return '<div class="bad">' + esc(w) + '</div>'; }).join('') +
-        (r.folderUrl ? '<div><a data-href="' + esc(r.folderUrl) + '">Open the Drive folder</a></div>' : '');
-      $('xClose').textContent = 'Done';
-      if (r.draftUrl) openLink(r.draftUrl);
-      if (asLetter) {
-        const head = doFiles ? out.innerHTML : '';
-        out.innerHTML = head + '<div class="muted">Reading the letter for Studio…</div>';
-        const t = ((state.templates || []).filter(function (x) { return x.id === $('tplSel').value; })[0]) || {};
-        const h = await call('toStudio', { code: state.code, recipient: state.recipient, template: t.name || '', html: await documentStudioHtml(),
-          name: $('xName').value.trim(), subject: $('xSubject').value.trim(), mail: state.mail || null });
-        out.innerHTML = head + '<div class="good">Opened in Studio as Letter as email: choose the layout, addresses and attachments there, then Export.</div>' +
-          '<div><a data-href="' + esc(h.url) + '">Open Studio again</a></div>';
-        openLink(h.url);
-      }
-    } catch (e) { out.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
+  const req = { code: state.code, recipient: state.recipient, name: $('xName').value.trim(), word: opt.word, pdf: opt.pdf, email: { draft: draft, attach: attach }, start: start,
+    subject: $('xSubject').value.trim(), replaceId: docSaved().id || '' };
+  if (draft) {
+    const M = state.mail || { to: [], cc: [], bcc: [] };
+    req.to = M.to; req.cc = M.cc; req.bcc = M.bcc; req.emailTemplateId = state.emailTpl || '';
+    const p = { d: [], q: [] };
+    Object.keys(X.picked).forEach(function (k) { p[k.slice(0, 1)].push(k.slice(2)); });
+    req.picked = p;
+  }
+  const job = { code: state.code, recipient: state.recipient, req: req, stdSubject: state.stdSubject, template: D0.templateName || '', mail: state.mail || null, asLetter: asLetter,
+    needWord: any(opt.word) || attach === 'word' || attach === 'both', needPdf: any(opt.pdf) || attach === 'pdf' || attach === 'both',
+    doFiles: any(opt.word) || any(opt.pdf) || draft };
+  sendJob('export', job, $('xGo'), $('xOut'), function () { $('xClose').textContent = 'Done'; });
+}
+// New letter's window: the template (those for the matter first, 7.6), the addressee and the letter tab
+function chosenTemplate() { return (state.templates || []).filter(function (t) { return t.id === $('lTpl').value; })[0] || {}; }
+async function letterInit() {
+  $('lMsg').textContent = ''; $('lOut').innerHTML = '';
+  $('lTpl').innerHTML = '<option>Reading templates…</option>';
+  try { state.templates = (await call('templates', { code: state.code })).templates || []; } catch (e) { say($('lMsg'), e.message, 'bad'); return; }
+  const opt = function (t) { return '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>'; };
+  const fit = state.templates.filter(function (t) { return t.fits !== false; }), other = state.templates.filter(function (t) { return t.fits === false; });
+  $('lTpl').innerHTML = !state.templates.length ? '<option value="">No templates yet</option>' :
+    fit.map(opt).join('') + (other.length ? '<optgroup label="Other templates (not for ' + esc(state.code) + ')">' + other.map(opt).join('') + '</optgroup>' : '');
+  await letterTemplateChosen();
+}
+async function letterTemplateChosen() {
+  const t = chosenTemplate();
+  $('lTabOn').checked = !!t.tab; $('lTabIn').value = t.tab || t.taboff || '';
+  $('lTabOn').closest('.tabrow').hidden = t.kind !== 'parts';
+  $('lRecip').innerHTML = '<option>Reading addressees…</option>';
+  try {
+    const r = await letterData(t.to || 'client');
+    $('lRecip').innerHTML = (r.recipients || []).map(function (x) {
+      return '<option value="' + esc(x.key) + '"' + (x.key === r.recipient ? ' selected' : '') + '>' + esc(x.label) + (x.email ? ' — ' + esc(x.email) : '') + '</option>';
+    }).join('') || '<option value="">No contacts found in Equinox</option>';
+  } catch (e) { say($('lMsg'), e.message, 'bad'); }
+}
+function letterGo() {
+  const t = chosenTemplate();
+  if (!t.id) { say($('lMsg'), 'No templates in the "Equinox letter templates" Drive folder yet.', 'bad'); return; }
+  say($('lMsg'), '');
+  const words = $('lTabIn').value.replace(/--+|[<>#]/g, ' ').trim();
+  const job = { code: state.code, id: t.id, kind: t.kind, name: t.name, email: t.email || '', recipient: state.recipient,
+    tab: t.kind === 'parts' ? ($('lTabOn').checked ? (words || 'Filing report') : '') : undefined };
+  sendJob('letter', job, $('lGo'), $('lOut'), function (m) { if (m.opened) setTimeout(function () { toParent({ act: 'close' }); }, 1800); });
+}
+function wireDialog() {
+  $('dmChange').onclick = function () { $('dmFind').hidden = !$('dmFind').hidden; if (!$('dmFind').hidden) { dmRecent(); $('dmBox').focus(); } };
+  $('dmForm').onsubmit = dmFind;
+  document.body.addEventListener('click', function (e) {
+    const p = e.target.closest('[data-pick]'); if (p) { e.preventDefault(); dmPick(p.getAttribute('data-pick')); return; }
+    const a = e.target.closest('a[data-href]'); if (a) { e.preventDefault(); openLink(a.getAttribute('data-href')); }
   });
+  $('xGo').onclick = exportGo;
+  $('xClose').onclick = function () { toParent({ act: 'close' }); };
+  $('xDraft').onchange = function () { showDraftParts(); setBody(X.body); };
+  document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.onclick = function () { setBody(b.getAttribute('data-body')); }; });
+  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.onclick = function () { togglePicker(b.getAttribute('data-pt')); }; });
+  $('xPickList').onchange = function (e) {
+    const k = e.target.getAttribute('data-pk'); if (!k) return;
+    if (e.target.checked) X.picked[k] = 1; else delete X.picked[k];
+    $('xPicked').textContent = pickedCount();
+  };
+  $('mailTo').onchange = function (e) {
+    const k = e.target.getAttribute('data-k'); if (!k || !e.target.value || !state.mail) return;
+    state.mail[k].push(e.target.value); renderMail();
+  };
+  $('mailTo').onclick = function (e) {
+    const b = e.target.closest('button[data-k]'); if (!b || !state.mail) return;
+    state.mail[b.getAttribute('data-k')].splice(Number(b.getAttribute('data-i')), 1); renderMail();
+  };
+  $('lTpl').onchange = function () { if (!state.recipientChosen) state.recipient = ''; letterTemplateChosen(); };
+  $('lRecip').onchange = function () { state.recipient = this.value; state.recipientChosen = true; };
+  $('lGo').onclick = letterGo;
+  $('lClose').onclick = function () { toParent({ act: 'close' }); };
+  $('ver').textContent = PANE_VERSION;
 }
 
 // ---------- ribbon buttons ----------
-// Each Equinox-tab button opens this pane with ?do=… ; the action runs once the matter is known.
+// New letter… and Export… open their windows (Office.actions, below). A letter just opened from New letter carries
+// what to do next (build: write it in; fill: fill the codes left in the letterhead), which runs once the matter is
+// known. The old manifest's ?do= buttons (before 1.0.5.0) open the windows too.
 function runIntent() {
   const what = state.intent; state.intent = '';
   if (!what || !state.code) return;
-  const go = { letter: function () { $('letterAct').scrollIntoView(); $('tplSel').focus(); }, build: buildLetter, fill: function () { fillFields(); }, pdf: openExport, email: openExport, export: openExport, file: fileToEquinox }[what];
+  const go = { build: buildLetter, fill: function () { fillFields(); }, letter: function () { openDialog('letter'); },
+    export: function () { openDialog('export'); }, pdf: function () { openDialog('export'); }, email: function () { openDialog('export'); }, file: function () { openDialog('export'); } }[what];
   if (go) setTimeout(go, 50);
 }
 
@@ -1149,39 +1154,12 @@ function wire() {
   $('codeForm').onsubmit = typed;
   $('recent').onclick = pickRecent;
   $('matches').onclick = function (e) { const b = e.target.closest('.pill'); if (b) select(b.getAttribute('data-code')); };
-  $('fileBtn').onclick = fileToEquinox;
   $('sumBtn').onclick = insertSummary;
   $('docsBtn').onclick = showDocs;
   $('docFilter').oninput = function () { if (state.docs) renderDocs(); };
   $('docList').onclick = function (e) { const li = e.target.closest('li[data-id]'); if (li) checkout(li.getAttribute('data-id')); };
-  $('letterBtn').onclick = newLetter;
-  $('fillBtn').onclick = function () { fillFields(); };
-  $('exportBtn').onclick = openExport;
-  $('xClose').onclick = closeExport;
-  $('xGo').onclick = doExport;
-  // the draft's own choices show only once it is ticked
-  $('xDraft').onchange = function () { showDraftParts(); setBody(X.body); };
-  document.querySelectorAll('#xMore button[data-body]').forEach(function (b) { b.onclick = function () { setBody(b.getAttribute('data-body')); }; });
-  document.querySelectorAll('#xMore button[data-pt]').forEach(function (b) { b.onclick = function () { togglePicker(b.getAttribute('data-pt')); }; });
-  $('xPickList').onchange = function (e) {
-    const k = e.target.getAttribute('data-pk'); if (!k) return;
-    if (e.target.checked) X.picked[k] = 1; else delete X.picked[k];
-    $('xPicked').textContent = pickedCount();
-  };
-  $('tabOn').onchange = applyTab;
-  $('tabIn').onchange = function () { if ($('tabOn').checked || !this.value.trim()) applyTab(); else setDocSetting('Equinox.taboff', this.value.trim()); };
-  $('subjIn').oninput = function () { const v = this.value.trim(); setDocSubject(v && v !== state.stdSubject ? v : ''); };
-  $('subjIn').onchange = function () { if (!this.value.trim()) this.value = state.stdSubject || ''; };
-  $('mailTo').onchange = function (e) {
-    const k = e.target.getAttribute('data-k'); if (!k || !e.target.value || !state.mail) return;
-    state.mail[k].push(e.target.value); renderMail();
-  };
-  $('mailTo').onclick = function (e) {
-    const b = e.target.closest('button[data-k]'); if (!b || !state.mail) return;
-    state.mail[b.getAttribute('data-k')].splice(Number(b.getAttribute('data-i')), 1); renderMail();
-  };
-  $('recipSel').onchange = function () { state.recipient = this.value; state.recipientChosen = true; loadLetter(state.code).catch(function (e) { say($('msg'), e.message, 'bad'); }); };
-  $('tplSel').onchange = function () { if (!state.recipientChosen && state.code) loadLetter(state.code).catch(function () {}); };
+  $('letterBtn').onclick = function () { openDialog('letter'); };
+  $('exportBtn').onclick = function () { openDialog('export'); };
   document.body.addEventListener('click', function (e) {
     const a = e.target.closest('a[data-href]'); if (a) { e.preventDefault(); openLink(a.getAttribute('data-href')); }
     if (e.target.id === 'openCopy') openCopy();
@@ -1191,10 +1169,16 @@ function wire() {
 
 if (typeof Office !== 'undefined') {
   Office.onReady(function (info) {
+    if (IN_DIALOG) { wireDialog(); dialogStart(); return; }
+    // the ribbon's New letter… and Export… (manifest 1.0.5.0: ExecuteFunction in the shared runtime)
+    try {
+      Office.actions.associate('eqxNewLetter', function (event) { openDialog('letter', event); });
+      Office.actions.associate('eqxExport', function (event) { openDialog('export', event); });
+    } catch (e) { /* an older Word, or the old manifest: the buttons open the pane instead */ }
     wire();
     try { state.intent = new URLSearchParams(location.search).get('do') || ''; } catch (e) { state.intent = ''; }
     if (info.host !== Office.HostType.Word) { $('docLine').textContent = 'Open this page from Word (Home → Equinox).'; return; }
-    start();
+    state.ready = start();
   });
 } else {
   document.addEventListener('DOMContentLoaded', function () { wire(); $('docLine').textContent = 'Open this page from Word (Home → Equinox).'; });
